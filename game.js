@@ -1,10 +1,10 @@
-import { matrix, cameraYaw, angleDiff, floorDistance, place, ghostAt, dangerStep } from './logic.js';
+import { matrix, cameraYaw, angleDiff, place, ghostAt, dangerStep } from './logic.js';
 import * as snd from './sound.js';
 
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const until = async (test, limit = Infinity) => { const t = performance.now(); while (performance.now() - t < limit) { if (test()) return true; await wait(40); } return false; };
-const S = { m: matrix(0, 90, 0), yaw: 0, pitch: 90, rot: 0, acc: 0, sensors: 0, video: null, room: 3, tall: 1.75, lives: 2, caught: 0 };
+const S = { m: matrix(0, 90, 0), yaw: 0, pitch: 90, rot: 0, acc: 0, sensors: 0, video: null, room: 2.7, tall: 1.75, lives: 2, caught: 0 };
 const ghost = { on: false, yaw: 0, dist: 3, pic: 'g1' }, item = { on: false, yaw: 0, pic: 'key' };
 let tick = null, last = 0, wanted = null;
 
@@ -191,26 +191,13 @@ async function ritual() {
 }
 // ---- the night
 async function setup() {
-  say('Don’t open it', 'A three-minute ghost game in your own room. Earphones in, volume at half. It has sudden loud screams and flashing lights.');
-  const [cam, move] = await ask(['Play'], () => movement().then(async m => [await camera(), m]));
-  $('title').hidden = true;
+  say('Do not open', 'Earphones in. Lights off. Loud sounds and flashing lights.');
+  const [cam, move] = await ask(['Open'], () => movement().then(async m => [await camera(), m]));
   if (!cam || !move) {
-    say(cam ? 'Movement is off' : 'The camera is off', 'The game is much better with both. Close this page, open it again and tap Allow.');
+    say(cam ? 'Movement is off' : 'The camera is off', 'Close this page, open it again and tap Allow.');
     if (await ask(['Try again', 'Play anyway']) === 0) { location.reload(); await wait(1e6); }
   }
   try { S.lock = await navigator.wakeLock?.request('screen'); } catch { /* the screen may dim, nothing else */ }
-  await wait(300);
-  const side = Math.random() < 0.5 ? 1 : -1; say('Put your earphones in', 'Which side is the bell on? Turn the volume up until it is clear.');
-  const play = () => { const s = snd.spot(S.yaw + side * 90, 0.8); snd.chime(s); s.end(); }; play(); const again = setInterval(play, 1300);
-  await ask(['Left', 'Right'], i => { if ((i ? 1 : -1) === side) return i; say('Try again', 'If both sides sound the same, check your earphones are in.'); return 'stay'; }); clearInterval(again);
-  torch(true); $('aim').hidden = false; $('ring').style.strokeDashoffset = 264; say('Show me your room', 'Point the circle at the bottom of the wall in front of you, where it meets the floor.');
-  await ask(['That’s the wall']); $('aim').hidden = true;
-  S.room = Math.min(4, Math.max(1.6, (floorDistance(S.m) ?? 3) - 0.3));
-  Object.assign(ghost, { on: true, yaw: S.yaw, dist: S.room, pic: 'g1' }); snd.breath(snd.spot(S.yaw, 1));
-  say('She should be your size', 'Look up at her. Change her until she looks real.');
-  await ask(['Looks real', 'Smaller', 'Bigger'], i => { if (!i) return 0; S.tall = Math.min(2.8, Math.max(0.9, S.tall * (i === 1 ? 0.9 : 1.11))); return 'stay'; });
-  await flicker(2); ghost.on = false;
-  say('Lights off', 'Stand in the middle of the room. Turn on the spot. Never walk.'); await ask(['The lights are off']);
 }
 async function night() {
   S.lives = 2; S.caught = 0; for (const i of $('found').children) i.className = ''; const quiet = snd.drone(), t0 = performance.now();
@@ -220,7 +207,7 @@ async function night() {
   torch(false); await wait(1300); $('dark').style.opacity = 0; $('black').style.opacity = 0; $('title').hidden = false; src($('title'), 'g2');
   const secs = Math.round((performance.now() - t0) / 1000), time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
   S.result = { won, time, caught: S.caught };
-  const text = won ? `I survived Don’t Open It in ${time}. Your turn. Lights off.` : `She got me in Don’t Open It after ${time}. Your turn. Lights off.`;
+  const text = 'Do not open.';
   say(won ? 'You survived' : 'She has you', won ? `${time}. She ${S.caught ? "caught you once" : "never caught you"}.` : `You lasted ${time}.`);
   await ask(['Play again', 'Dare a friend'], i => {
     if (!i) return 0; const url = location.origin + location.pathname;
