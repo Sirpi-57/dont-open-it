@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070706">
+<meta name="robots" content="noindex">
+<title>Don’t open it</title>
+<meta name="description" content="A three-minute ghost game in your own dark room. Earphones in, lights off.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@700&family=Sofia+Sans:wght@400;700&display=swap">
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#070706;color:#ece7db;font:18px/1.4 'Sofia Sans',system-ui,sans-serif;touch-action:none}
+[hidden]{display:none!important}
+.full{position:absolute;inset:0;width:100%;height:100%}
+#stage{overflow:hidden}
+#cam{object-fit:cover}
+#title{object-fit:cover;object-position:50% 0;background:#070706}
+#shade{background:linear-gradient(180deg,transparent 48%,rgba(7,7,6,.96) 82%);opacity:.6;pointer-events:none}
+#title:not([hidden])~#shade{opacity:1}
+.thing{position:absolute;left:0;top:0;opacity:0;pointer-events:none;transition:opacity .3s}
+.thing img{display:block;height:100%;width:auto;max-width:none}
+#ghost img{animation:sway 4.5s ease-in-out infinite;transform-origin:50% 100%}
+#ghost::before{content:"";position:absolute;left:-12%;right:-12%;bottom:-3%;height:9%;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.75),transparent)}
+@keyframes sway{50%{transform:rotate(1.1deg) scaleY(1.012)}}
+#item{filter:drop-shadow(0 0 16px rgba(230,179,92,.75))}
+#dark{background:radial-gradient(circle at 50% 46%,transparent 16%,rgba(0,0,0,.5) 56%,rgba(0,0,0,.92));opacity:0;transition:opacity .4s;pointer-events:none}
+#black{background:#000;opacity:0;pointer-events:none}
+#red{box-shadow:inset 0 0 120px 36px #c5281c;opacity:0;transition:opacity .4s;pointer-events:none}
+#face{object-fit:cover;object-position:40% 50%;display:none;background:#000}
+#face.on{display:block;animation:lunge .9s linear}
+@keyframes lunge{0%{transform:scale(.4)}12%{transform:scale(1.5) translate(12px,-9px)}30%{transform:scale(1.2) translate(-14px,8px)}50%{transform:scale(1.4) translate(10px,10px)}75%{transform:scale(1.15) translate(-8px,-6px)}100%{transform:scale(1.15)}}
+#board text{fill:#180b04;font:700 38px 'Grenze Gotisch',Georgia,serif;text-anchor:middle}
+#pointer{transition:transform 1.05s cubic-bezier(.5,0,.3,1)}
+#aim{position:absolute;left:50%;top:50%;width:92px;height:92px;margin:-46px;transform:rotate(-90deg);pointer-events:none}
+#turn{position:absolute;top:44%;font:700 22px 'Sofia Sans',system-ui,sans-serif;text-shadow:0 1px 6px #000,0 0 16px #000}
+#turn.left{left:20px}#turn.right{right:20px}
+#top{position:absolute;top:max(18px,env(safe-area-inset-top));left:24px;right:24px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+#top svg{width:24px;height:44px}
+#found{display:flex;gap:8px}#found img{height:44px;width:auto;opacity:.22;filter:grayscale(1)}#found img.got{opacity:1;filter:none}
+#count{position:absolute;top:max(64px,env(safe-area-inset-top));left:0;right:0;text-align:center;font:700 88px/1 'Grenze Gotisch',Georgia,serif;pointer-events:none}
+#ui{position:absolute;left:24px;right:24px;bottom:max(28px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;text-shadow:0 1px 6px #000,0 0 18px #000;pointer-events:none;max-width:520px;margin:0 auto}
+h1{margin:0;font:700 clamp(38px,11.5vw,54px)/.95 'Grenze Gotisch',Georgia,serif}
+p{margin:0}p:empty,h1:empty{display:none}
+#row{display:flex;gap:10px;flex-wrap:wrap}#row:empty{display:none}
+button{flex:1 1 auto;min-height:56px;border:0;border-radius:6px;padding:0 14px;font:700 18px 'Sofia Sans',system-ui,sans-serif;background:#ece7db;color:#12100d;pointer-events:auto;touch-action:manipulation}
+button.alt{background:rgba(7,7,6,.7);color:#ece7db;box-shadow:inset 0 0 0 1.5px rgba(236,231,219,.55)}
+button:focus-visible{outline:3px solid #e6b35c;outline-offset:2px}
+#meter{height:12px;border-radius:3px;background:rgba(236,231,219,.25);overflow:hidden}#meter i{display:block;height:100%;width:0;background:#c5281c}
+#upright{display:none;background:#070706;place-content:center;text-align:center;padding:24px}
+@media (orientation:landscape) and (max-height:500px){#upright{display:grid}}
+@media (prefers-reduced-motion:reduce){#face.on,#ghost img{animation:none}}
+</style>
+</head>
+<body>
+<div id="stage" class="full">
+<video id="cam" class="full" playsinline muted autoplay></video>
+<div id="ghost" class="thing"><img src="g1.webp" alt=""></div>
+<div id="item" class="thing"><img src="key.webp" alt=""></div>
+<div id="dark" class="full"></div><div id="red" class="full"></div>
+<svg id="board" class="full" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" hidden></svg>
+<div id="black" class="full"></div>
+<img id="title" class="full" src="g1.webp" alt="">
+<div id="shade" class="full"></div>
+</div>
+<svg id="aim" viewBox="0 0 92 92" fill="none" stroke-width="5" hidden><circle cx="46" cy="46" r="42" stroke="rgba(236,231,219,.4)"/><circle id="ring" cx="46" cy="46" r="42" stroke="#e6b35c" stroke-dasharray="264" stroke-dashoffset="264"/></svg>
+<div id="turn" hidden></div>
+<div id="top" hidden><div id="lives"></div><div id="found"><img src="key.webp" alt="Key"><img src="doll.webp" alt="Doll"><img src="bell.webp" alt="Bell"></div></div>
+<div id="count"></div>
+<div id="ui"><h1 id="head"></h1><p id="text" aria-live="polite"></p><div id="meter" hidden><i></i></div><div id="row"></div></div>
+<img id="face" class="full" src="g3.webp" alt="">
+<div id="upright" class="full"><p>Hold your phone upright.</p></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
