@@ -19,10 +19,9 @@ function frame({ image, texture, map, now }) {
 // The room stands still; when the tracker loses its place, home.js works out where the phone really is (see there).
 let helper, first; const work = m => { if (m.do === 'start') first = m; if (helper === undefined) { try { helper = new Worker(new URL('./place-worker.js', import.meta.url), { type: 'module' }); helper.onmessage = e => home.answer(e.data); helper.onerror = () => { if (!helper) return; helper = null; home.busy = false; home.alone = true; if (first) work(first); }; } catch { helper = null; } } if (helper) helper.postMessage(m); else import('./place.js').then(P => setTimeout(() => home.answer(P.handle(m)), 0)); };
 export const home = new Home(work);
-const bedAt = () => { const ys = [[.5, .5], [.4, .6], [.6, .6], [.5, .7], [.5, .4]].map(([x, y]) => Eye.hit(x, y)).filter(Boolean).map(h => h.map(p => p[1]).sort((a, b) => b - a)[0]).sort((a, b) => a - b); return ys.length > 2 ? ys[ys.length >> 1] : null; };
 function settle() {
   if (eye.mode !== 'walk') return; const cam = view.camera, im = S.fresh, P = cam.projectionMatrix.elements, tall = im ? im.width / im.height : .75, high = P[5] / P[0] < tall, ty = high ? 1 / P[5] : 1 / P[0] / tall;
-  eye.raw = { p: cam.position.toArray(), q: cam.quaternion.toArray() }; const o = home.step(eye.raw, { status: eye.tracking, now: performance.now(), picture: im && (() => ({ width: im.width, height: im.height, data: im.data })), tan: [ty * tall, ty], hidden: hand.seen, bed: eye.tracking === 'NORMAL' ? bedAt : null });
+  eye.raw = { p: cam.position.toArray(), q: cam.quaternion.toArray() }; const o = home.step(eye.raw, { status: eye.tracking, now: performance.now(), picture: im && (() => ({ width: im.width, height: im.height, data: im.data })), tan: [ty * tall, ty], hidden: hand.seen });
   cam.position.fromArray(o.p); cam.quaternion.fromArray(o.q); cam.updateMatrixWorld(true);
 }
 // The things are there but not in the picture: a small arrow shows which way to look.
@@ -32,7 +31,7 @@ function point() { const A = S.arrow ||= (() => { const e = document.createEleme
 // Each step is laid out facing the side of the bed you stand on now.
 const face1 = () => { if (S.placed && !home.lost && view.camera) { const c = view.camera.getWorldPosition(V()); if (Math.hypot(c.x - S.spot.x, c.z - S.spot.z) > .25) base.copy(c); } };
 // While it is not sure where the bed is, nothing is shown: better gone for a moment than in a wrong place or size.
-let away = false, told; function search(now) { const v = S.placed && home.lost && now - home.since > 1200; if (v !== away) { away = v; if (v) { told = [$('head').textContent, $('text').textContent]; say('Point at your bed', 'Show it a big part of the bed for a moment.'); } else if ($('head').textContent === 'Point at your bed') say(...told); } if (v) for (const o of view.scene.children) if (o.isGroup && o.visible) { o.visible = false; (S.gone ||= new Set()).add(o); } if (!v && S.gone) { for (const o of S.gone) o.visible = true; S.gone = null; } return v; }
+let away = false, told; function search(now) { const v = S.placed && home.hide; if (v !== away) { away = v; if (v) { told = [$('head').textContent, $('text').textContent]; say('Point at your bed', 'Show it a big part of the bed for a moment.'); } else if ($('head').textContent === 'Point at your bed') say(...told); } if (v) for (const o of view.scene.children) if (o.isGroup && o.visible) { o.visible = false; (S.gone ||= new Set()).add(o); } if (!v && S.gone) { for (const o of S.gone) o.visible = true; S.gone = null; } return v; }
 const stats = () => `${eye.mode === 'walk' ? 'walking ' + (eye.tracking === 'NORMAL' ? 'ok' : 'finding') : 'turning only'} · ${eye.fps} pictures/s · hand ${Math.round(hand.ms + hand.cutMs)} ms`;
 
 export async function begin(fake) {

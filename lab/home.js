@@ -4,45 +4,54 @@ const turnY = (a, x, z) => [x * Math.cos(a) + z * Math.sin(a), -x * Math.sin(a) 
 const spin = (a, q) => { const s = Math.sin(a / 2), c = Math.cos(a / 2), [x, y, z, w] = q; return [c * x + s * z, c * y + s * w, c * z - s * x, c * w - s * y]; };
 const facing = q => { const [x, y, z, w] = q; return Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y)); }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const angle = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3])));
+// The tracker counts height from the bed itself, so our height over the bed against its height gives the length of its metre.
+const metre = (high, raw) => raw.p[1] > .15 ? Math.max(.5, Math.min(2, high / raw.p[1])) : null;
 export class Home {
   constructor(ask) { this.ask = ask; this.reset(); } // ask(message) sends work to place.js; its answers come back through answer()
   reset() { this.f = { a: 0, k: 1, t: [0, 0, 0] }; this.on = false; this.lost = false; this.was = null; this.maybe = null; this.id = (this.id || 0) + 1; this.busy = false; this.tried = 0; this.log = []; }
   put({ p, q }, f = this.f) { const [x, z] = turnY(f.a, p[0] * f.k, p[2] * f.k); return { p: [x + f.t[0], p[1] * f.k + f.t[1], z + f.t[2]], q: spin(f.a, q) }; }
   start(x, z, plane) { this.on = true; this.lost = false; this.plane = plane; this.mid = [x, z]; this.views = []; this.ever = false; this.solid = true; this.weak = this.checks = 0; this.ready = false; this.next = 0; this.id++; this.busy = false; this.ask({ do: 'start', x, z, plane }); }
   // raw: what the tracker says. Returns where the phone is in our room.
-  step(raw, { status, now, picture, tan, hidden, bed }) {
+  step(raw, { status, now, picture, tan, hidden }) {
     const w = this.was, dt = w ? Math.max(.001, (now - w.now) / 1000) : 1; let out = this.put(raw);
     if (this.on && w) {
       const jump = Math.hypot(...raw.p.map((v, i) => v - w.raw.p[i])), broke = (w.status === 'NORMAL') !== (status === 'NORMAL') || jump > Math.max(this.leap || .25, 6 * dt);
       if (broke) { // carry on from where it was a moment ago, until the bed is recognised
         if (status === 'NORMAL' && Math.abs(facing(raw.q)) < .07) this.f = { ...this.f, a: facing(w.out.q) }; // it starts again facing "ahead"
-        this.f.t = [0, 0, 0]; const o = this.put(raw); this.f.t = w.out.p.map((v, i) => v - o.p[i]); if (!this.lost) { this.views = []; this.ever = this.lost = true; this.top = 0; this.solid = false; this.misses = 0; this.evened = false; this.since = now; this.sureAt = [w.out.p[0], w.out.p[2]]; } this.maybe = null; this.id++; this.busy = false; this.next = now + 120; this.log.push(['lost', now]); out = this.put(raw);
+        const k = metre(w.out.p[1] - this.plane, raw); this.f = { ...this.f, k: k || this.f.k, t: [0, 0, 0] }; const o = this.put(raw); this.f.t = w.out.p.map((v, i) => v - o.p[i]); if (!this.lost) { this.views = []; this.ever = this.lost = true; this.top = 0; this.solid = false; this.misses = 0; this.doubt = 0; this.from = w.out; this.since = now; this.sureAt = [w.out.p[0], w.out.p[2]]; } this.maybe = null; this.id++; this.busy = false; this.next = now + 120; this.log.push(['lost', now]); out = this.put(raw);
       } else if (this.lost && Math.hypot(out.p[0] - w.out.p[0], out.p[2] - w.out.p[2]) > 3 * dt + .05) { this.f.t = this.f.t.map((v, i) => v + w.out.p[i] - out.p[i]); out = this.put(raw); }
     }
     if (this.goal) { const k = Math.min(1, dt * 4), g = this.goal, f = this.f = { ...this.f }; f.a += wrap(g.a - f.a) * k; f.k += (g.k - f.k) * k; f.t = f.t.map((v, i) => v + (g.t[i] - v) * k); if (k === 1 || now > this.goalEnd) this.goal = null; out = this.put(raw); }
     if (this.on && picture && !this.busy && now >= this.next) {
       const still = w && angle(w.raw.q, raw.q) / dt < .9, high = out.p[1] - this.plane;
-      if (this.lost && now - this.since > (this.top < .36 ? 8000 : 45000) && status === 'NORMAL') { this.lost = false; this.evened = true; this.log.push(['kept', now]); } // a plain sheet, perhaps: carry on, but keep checking
-      if (this.lost && this.ready) { if (still || now - this.tried > 700) { this.tried = now; this.busy = true; this.sent = { raw, bed: bed?.(), id: this.id }; this.sentF = this.f; this.ask({ do: 'find', id: this.id, image: picture(), q: out.q, tan, high: Math.max(.35, Math.min(1.5, high)), guess: { x: this.sureAt[0], z: this.sureAt[1] }, wide: this.misses++ % 3 < 2 ? { tall: .4, reach: 1.2, turn: .3 } : { tall: .32, reach: 1.5, turn: 3.14, cx: this.mid[0], cz: this.mid[1] } }); } }
-      else if (this.lost) { if (now - this.since > 1500 && status === 'NORMAL') this.accept(raw, bed?.()); }
+      if (this.lost && now - this.since > (this.top < .36 ? 8000 : 45000) && status === 'NORMAL') { this.lost = false; this.log.push(['kept', now]); } // a plain sheet, perhaps: carry on, but keep checking
+      // Lost: first the quick question, is it still where we left it? Then wider and wider.
+      if (this.lost && this.ready) { if (still || now - this.tried > 700) { this.tried = now; this.busy = true; const quick = this.misses < 2; this.sent = { raw, quick }; this.sentF = this.f; this.ask({ do: 'find', id: this.id, image: picture(), q: out.q, tan, high: Math.max(.35, Math.min(1.5, high)), guess: { x: this.sureAt[0], z: this.sureAt[1] }, wide: quick ? (this.misses++, { quick, prior: { x: out.p[0], z: out.p[2] } }) : this.misses++ % 5 !== 4 ? { tall: .32, reach: 1, turn: .6, prior: { x: out.p[0], z: out.p[2] } } : { tall: .32, reach: 1.5, turn: 3.14, cx: this.mid[0], cz: this.mid[1], prior: { x: out.p[0], z: out.p[2] } } }); } }
+      else if (this.lost) { if (now - this.since > 1500 && status === 'NORMAL') { this.lost = false; this.log.push(['kept', now]); } }
       else if (still && (!hidden || !this.solid)) { // solid: the bed agrees with where we think we are. Only then is anything learnt; until then keep checking, now and then all round
-        this.count = (this.count || 0) + 1; this.busy = true;
-        if (this.ready && (!this.solid || this.count % (this.ever ? 2 : 5) === 0 && status === 'NORMAL')) { const round = !this.solid && this.checks++ % 2 === 1; this.sent = { raw, bed: bed?.(), id: this.id, round }; this.sentF = this.f; this.ask({ do: 'find', id: this.id, image: picture(), q: out.q, tan, high: round ? Math.max(.5, Math.min(1.3, high)) : high, guess: { x: out.p[0], z: out.p[2] }, wide: round ? { tall: .32, reach: 1.5, turn: 3.14, cx: this.mid[0], cz: this.mid[1] } : { tall: .16, reach: .3, turn: .1 } }); }
-        else this.ask({ do: 'learn', id: this.id, image: picture(), q: out.q, p: out.p, tan, keep: this.ever }); this.next = now + 450;
+        const shaky = this.ever && status !== 'NORMAL'; this.count = (this.count || 0) + 1; this.busy = true; // shaky: the tracker is still settling and slides about, so the bed is asked every time
+        if (this.ready && (shaky || !this.solid || this.count % (this.ever ? 2 : 5) === 0 && status === 'NORMAL')) { const round = !this.solid && this.checks++ % 2 === 1; this.sent = { raw, round }; this.sentF = this.f; this.ask({ do: 'find', id: this.id, image: picture(), q: out.q, tan, high: round ? Math.max(.5, Math.min(1.3, high)) : high, guess: { x: out.p[0], z: out.p[2] }, wide: round ? { tall: .32, reach: 1.5, turn: 3.14, cx: this.mid[0], cz: this.mid[1] } : { tall: .16, reach: .3, turn: .1 } }); }
+        else this.ask({ do: 'learn', id: this.id, image: picture(), q: out.q, p: out.p, tan, keep: this.ever }); this.next = now + (shaky ? 120 : 450);
       }
     }
-    if (this.lost && !this.evened && now - this.since > 1500 && status === 'NORMAL') { this.evened = true; this.scale(raw, bed?.()); out = this.put(raw); } // not recognised yet: at least keep every size right
+    // Shown or not? Stay visible while the place is plausible; hide only when the bed says we are wrong, or after going far without seeing it.
+    if (!this.solid && this.from) { const far = Math.hypot(...out.p.map((v, i) => v - this.from.p[i])) > .7 || angle(out.q, this.from.q) > 1.2; this.hide = this.doubt > 2 || far && now - this.since > 1200; } else this.hide = false;
     this.was = { raw, out, status, now }; return out;
   }
-  accept(raw, bed) { this.scale(raw, bed); this.lost = false; this.log.push(['kept', this.was.now]); }
-  scale(raw, bed) { if (bed != null) { const h = this.was.out.p[1] - this.plane, r = raw.p[1] - bed; if (r > .2 && h > .2) { this.f.k = Math.max(.6, Math.min(1.7, h / r)); const at = this.was.out.p; this.f.t = [0, 0, 0]; const o = this.put(raw); this.f.t = at.map((v, i) => v - o.p[i]); } } }
   answer(m) {
-    if (m.ready != null) this.ready = m.ready; if (m.id !== this.id) return; this.busy = false; if (m.did !== 'find') return; const r = m.found, { raw, bed, round } = this.sent; this.last = r; if (!r) return; this.top = Math.max(this.top || 0, r.sure);
+    if (m.ready != null) this.ready = m.ready; if (m.id !== this.id) return; this.busy = false; if (m.did !== 'find') return; if (m.dark) { this.misses = 0; this.next = this.was.now + 80; return; } const r = m.found, { raw, round, quick } = this.sent; this.last = r; if (!r) return; this.top = Math.max(this.top || 0, r.sure);
     const good = r.sure > .62 && r.sure - r.next > .2, now = this.was.now, local = !this.lost && !round, base = this.sentF;
-    const view = { raw, at: [r.x, this.plane + r.high, r.z], a: wrap(base.a + r.turn), k: bed != null && raw.p[1] - bed > .2 ? Math.max(.5, Math.min(2, r.high / (raw.p[1] - bed))) : null, w: r.sure * r.sure };
+    const n = r.near; if (this.lost) { // it still fits where we left it: that is where it is
+      const same = r.here > (quick ? .5 : .42) && r.here > (n ? n.sure : 0) - .12 && r.here > r.sure - .14; // good enough exactly where it was: do not move it at all
+      if (same) { const at = this.put(raw); this.views = [{ raw, at: at.p, a: base.a, k: metre(at.p[1] - this.plane, raw), w: r.here * r.here }]; this.goal = null; this.lost = false; this.solid = r.here > .5; this.weak = this.doubt = 0; this.maybe = null; this.next = now; this.log.push(['stayed', now, r.here]); return; }
+      if (n && n.sure > (quick ? .56 : .5) && n.sure > r.sure - .07) { this.views = [{ raw, at: [n.x, this.plane + n.high, n.z], a: wrap(base.a + n.turn), k: metre(n.high, raw), w: n.sure * n.sure }]; this.goal = this.fit(this.views); this.goalEnd = now + 1500; this.lost = false; this.solid = n.sure > .6; this.weak = this.doubt = 0; this.maybe = null; this.next = now; this.log.push(['stayed', now, n.sure]); return; }
+      if (quick) return; this.doubt = r.sure > .5 && (!n || n.sure < r.sure - .15) ? this.doubt + 1 : Math.max(0, this.doubt - 1);
+    }
+    const view = { raw, at: [r.x, this.plane + r.high, r.z], a: wrap(base.a + r.turn), k: metre(r.high, raw), w: r.sure * r.sure };
     if (local) {
       if (r.sure > .55) { this.solid = true; this.weak = 0; } else if (r.sure < .4 && ++this.weak > 3) this.solid = false;
-      if (!this.ever || r.sure < .46 || r.high < .45) return; this.views.push(view); if (this.views.length > 14) this.views.splice(1, 1);
+      if (!this.ever || r.sure < .46 || r.high < .45) return;
+      if (this.was.status !== 'NORMAL') { if (r.sure > .6 && r.here < r.sure - .08) { this.views = [view]; this.goal = this.fit(this.views); this.goalEnd = now + 700; this.log.push(['held', now, r.sure]); } return; } this.views.push(view); if (this.views.length > 14) this.views.splice(1, 1);
       const f = this.fit(this.views), was = this.put(this.was.raw), to = this.put(this.was.raw, f), off = Math.hypot(...to.p.map((v, i) => v - was.p[i])); if (off > .012 && off < .5) { this.goal = f; this.goalEnd = now + 1500; this.log.push(['nudged', now, +off.toFixed(3)]); } return;
     }
     if (r.sure < .54 || r.sure - r.next < .06) return; const old = this.put(raw, base); if (round && !this.lost && Math.hypot(r.x - old.p[0], r.z - old.p[2]) < .3 && Math.abs(r.turn) < .3) return;
