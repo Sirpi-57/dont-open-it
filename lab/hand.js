@@ -11,9 +11,9 @@ export async function load(sure = [.35, .4, .4]) {
   try { second = await make('GPU', 'IMAGE'); second.detect(new ImageData(new Uint8ClampedArray(256 * 256 * 4).fill(40), 256, 256)); } catch { second = null; }
   try { finder.detectForVideo(new ImageData(new Uint8ClampedArray(288 * 512 * 4).fill(40), 288, 512), lastTime = performance.now()); } catch { /* only warms it up */ }
 }
-export function find(image, now) {
+export function find(image, now, easy) { // easy: the arm is already being followed, so the slow closer looks can be rare
   if (!finder) return null; lastTime = Math.max(lastTime + 1, now); let r = finder.detectForVideo(image, lastTime); find.again = false;
-  if (!r.landmarks[0] && second && (now - spotAt < 1500 || ++idle % 4 === 0)) r = lookCloser(image, now) || r; if (r.landmarks[0]) { const p = r.landmarks[0][9]; spot = [p.x, p.y]; spotAt = now; }
+  if (!r.landmarks[0] && second && (!easy || ++idle % 5 === 0) && (now - spotAt < 1500 || ++idle % 4 === 0)) r = lookCloser(image, now) || r; if (r.landmarks[0]) { const p = r.landmarks[0][9]; spot = [p.x, p.y]; spotAt = now; }
   return r.landmarks[0] ? { lm: r.landmarks[0], wl: r.worldLandmarks[0], left: r.handedness[0][0].categoryName === 'Left', sure: r.handedness[0][0].score } : null;
 }
 
