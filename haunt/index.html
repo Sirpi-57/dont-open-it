@@ -1,0 +1,94 @@
+<!doctype html>
+<!--
+This product includes the XR Engine software developed by Niantic Spatial, Inc.
+Copyright (c) 2026 Niantic Spatial, Inc. All rights reserved.
+License: https://github.com/8thwall/engine/blob/main/LICENSE
+The software is provided as is, without warranties, under that agreement.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070504">
+<meta name="robots" content="noindex">
+<title>Haunted house</title>
+<link rel="icon" href="data:,">
+<link rel="preload" as="image" href="board.webp">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@700&family=Sofia+Sans:wght@400;700&display=swap">
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+:root{--bone:#e9ddc6;--blood:#8e1410;--wet:#c3281c;--flame:#ffb35c;--dark:#0b0705}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--dark);color:var(--bone);font:18px/1.35 'Sofia Sans',system-ui,sans-serif;touch-action:none}
+[hidden]{display:none!important}
+.full{position:absolute;inset:0;width:100%;height:100%}
+h1,h2,legend{font-family:'Grenze Gotisch',Georgia,serif;font-weight:700;margin:0}
+button{border:0;color:inherit;background:none;font:700 18px 'Sofia Sans',system-ui,sans-serif;touch-action:manipulation;cursor:pointer}
+button:focus-visible{outline:3px solid var(--flame);outline-offset:2px}
+#world{display:block;touch-action:none}
+
+/* the board: every row sits on one plank of the picture */
+#board{background:var(--dark) url(board.webp) center/100% 100% no-repeat;transition:opacity .6s;overflow:hidden}
+#board.gone{opacity:0;pointer-events:none}
+#frame{position:absolute;inset:0;max-width:560px;margin:0 auto}
+@media (min-width:640px){#board{background-size:560px 100%}}
+.glow{position:absolute;width:44%;aspect-ratio:1;transform:translate(-50%,-50%);background:radial-gradient(circle,rgba(255,170,80,.34),rgba(255,120,30,.10) 45%,transparent 68%);mix-blend-mode:screen;animation:flicker 2.7s infinite steps(9);pointer-events:none}
+.glow+.glow{animation-duration:3.4s;animation-delay:-1.3s}
+@keyframes flicker{0%,100%{opacity:.8}15%{opacity:1}30%{opacity:.62}48%{opacity:.95}63%{opacity:.7}80%{opacity:1}}
+.on{position:absolute;left:13%;right:13%;display:flex;flex-direction:column;justify-content:center}
+.carved{color:var(--bone);text-shadow:0 -1px 0 #000,0 2px 3px #000,0 0 14px rgba(0,0,0,.9)}
+#title{top:19%;height:36%;text-align:center}
+#title small{display:block;font:700 clamp(26px,7.6vw,38px)/1 'Grenze Gotisch',serif;color:#cdbb9c}
+#title h1{font-size:clamp(58px,18.5vw,96px);line-height:.84;color:#b3231a;text-shadow:0 -1px 0 #1b0302,0 2px 2px #000,0 0 26px rgba(150,10,5,.55)}
+#title p{margin:0}
+#warn{top:55.2%;height:23%;text-align:center;gap:6px}
+fieldset{border:0;margin:0;padding:0;min-width:0;transition:opacity .25s}
+fieldset:disabled{opacity:.28}
+legend{padding:0;font-size:clamp(22px,6.3vw,28px);line-height:1;margin-bottom:4px;float:left;width:100%}
+.pick{display:flex;gap:6px;clear:both}
+.pick button{flex:1;min-height:44px;padding:0 4px;border-radius:3px;background:linear-gradient(rgba(6,3,2,.62),rgba(20,11,7,.5));box-shadow:inset 0 2px 5px #000,0 1px 0 rgba(255,210,150,.12);color:#c9b897}
+.pick button[aria-pressed=true]{color:#fff3df;background:radial-gradient(120% 160% at 30% 20%,#b5231a,#6d0c09 58%,#3d0504);box-shadow:inset 0 0 12px rgba(30,0,0,.8),0 0 12px rgba(190,30,20,.35);clip-path:polygon(0 6%,3% 0,38% 3%,70% 0,98% 4%,100% 30%,99% 92%,82% 100%,79% 95%,44% 100%,40% 96%,8% 100%,1% 93%)}
+.pick .num{flex:0 0 24%;font-size:26px}.pick output{flex:1;display:grid;place-items:center;font:700 34px/1 "Grenze Gotisch",serif;padding-bottom:8px}
+.go{position:absolute;left:25%;right:25%;top:83%;height:9.4%;min-height:54px}
+.go button,.main{width:100%;height:100%;min-height:54px;border-radius:4px;background:radial-gradient(120% 170% at 30% 10%,#c22c1f,#7c0f0b 60%,#430605);color:#fff3df;font:700 26px/1 'Grenze Gotisch',Georgia,serif;box-shadow:0 0 0 2px rgba(10,3,2,.8),0 4px 14px #000,inset 0 0 14px rgba(40,0,0,.7)}
+.go button:disabled,.main:disabled{filter:grayscale(.85) brightness(.55)}
+#load{top:30%;height:36%;text-align:center;gap:14px}
+#load h2{font-size:clamp(34px,10vw,46px);line-height:.95}
+#drip{height:22px;background:rgba(5,2,1,.75);border-radius:2px;box-shadow:inset 0 2px 5px #000,0 1px 0 rgba(255,210,150,.14);overflow:hidden;clip-path:polygon(0 18%,20% 4%,46% 14%,73% 0,100% 16%,98% 84%,71% 100%,43% 88%,18% 100%,2% 82%)}
+#drip i{display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(0);transition:transform .35s;background:linear-gradient(#c22c1f,#6d0c09)}
+
+/* marking */
+#shade{background:linear-gradient(180deg,rgba(7,5,4,.55),transparent 17%,transparent 60%,rgba(7,5,4,.8));pointer-events:none}
+#cross{position:absolute;left:50%;top:42%;width:58px;height:58px;margin:-29px;pointer-events:none;filter:drop-shadow(0 0 3px #000);transition:color .15s}
+#cross.no{opacity:.45}
+#top{position:absolute;top:max(10px,env(safe-area-inset-top));left:14px;right:14px;display:flex;justify-content:flex-end;pointer-events:none}
+#pips{display:flex;gap:7px;position:absolute;left:6px;bottom:100%;filter:drop-shadow(0 1px 3px #000)}#pips i{width:9px;height:20px;background:rgba(233,221,198,.35);clip-path:polygon(0 0,100% 0,100% 18%,65% 22%,55% 100%,45% 100%,35% 22%,0 18%)}#pips i.done{background:var(--wet)}#pips i.now{background:var(--flame)}
+#map{width:104px;height:104px;border-radius:4px;background:url(plank.webp) center/cover;box-shadow:0 0 0 2px #0d0705,0 4px 14px rgba(0,0,0,.7)}
+#ui{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));max-width:520px;margin:0 auto;padding:14px 14px 12px;display:flex;flex-direction:column;gap:8px;border-radius:5px;background:linear-gradient(rgba(10,5,3,.28),rgba(10,5,3,.5)),url(plank.webp) center/cover;box-shadow:0 0 0 2px #0d0705,0 6px 22px rgba(0,0,0,.75)}
+#head{font-size:clamp(28px,8.4vw,36px);line-height:.95}#text{margin:0;text-shadow:0 1px 3px #000}#text:empty,#head:empty{display:none}
+#row{display:flex;flex-wrap:wrap;gap:8px}#row:empty{display:none}#row .main{flex:1 0 100%}
+.alt{flex:1;min-height:46px;padding:0 8px;border-radius:3px;font-size:16px;background:rgba(6,3,2,.72);box-shadow:inset 0 0 0 1px rgba(233,221,198,.3)}
+.grip{position:absolute;width:64px;height:64px;margin:-32px;border-radius:50%;touch-action:none;display:none}
+.grip::after{content:'';position:absolute;inset:21px;border-radius:50%;background:rgba(195,40,28,.85);box-shadow:0 0 0 3px var(--bone),0 0 12px #000}
+.grip.held::after{inset:27px;background:var(--flame);box-shadow:0 0 0 2px #000}
+#ui.low{opacity:.12}
+#upright{display:none;background:var(--dark);place-content:center;text-align:center}
+@media (orientation:landscape) and (max-height:500px){#upright{display:grid}}
+@media (prefers-reduced-motion:reduce){.glow{animation:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="world" class="full"></canvas><div id="shade" class="full"></div>
+<div id="hud" hidden>
+  <svg id="cross" viewBox="0 0 58 58" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M29 3v17M29 38v17M3 29h17M38 29h17"/><circle cx="29" cy="29" r="2.4" fill="#c3281c" stroke="none"/></svg>
+  <div id="top"><svg id="map" viewBox="0 0 104 104" aria-hidden="true"></svg></div>
+</div>
+<div id="ui" hidden><div id="pips" aria-hidden="true"></div><h2 id="head"></h2><p id="text" aria-live="polite"></p><div id="row"></div></div>
+<main id="board" class="full"><div id="frame">
+  <i class="glow" style="left:7%;top:86%"></i><i class="glow" style="left:93%;top:86%"></i>
+  <div id="page"></div>
+</div></main>
+<div id="upright" class="full"><p>Hold your phone upright.</p></div>
+<script type="module" src="haunt.js"></script>
+</body>
+</html>
