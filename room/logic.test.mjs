@@ -1,0 +1,10 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import * as L from './logic.js';
+const look = (yaw, pitch) => L.matrix(-yaw, 90 + pitch, 0), near = (a, b, e = 0.02) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < e, `${a} vs ${b}`));
+const at = p => look(L.yawOf(p), L.pitchOf(p));
+test('camera line and floor points round-trip', () => { near(L.ray(look(0, 0)), [0, 0, -1]); near(L.ray(look(90, 0)), [1, 0, 0]); for (const p of [[0.4, 0, -0.5], [-1.2, 0, 0.3], [0.1, 0, 0.35]]) { near(L.floorPoint(at(p)), p); assert.ok(L.angleTo(at(p), p) < 0.1); } assert.equal(L.floorPoint(look(0, 5)), null); });
+test('bed height is read off its side, even from very close', () => { const l = [-0.6, 0, -0.3], r = [1.3, 0, -0.35]; for (const h of [0.25, 0.5]) { const m = l.map((v, i) => (v + r[i]) / 2); m[1] = h; assert.ok(Math.abs(L.heightOn(at(m), l, r) - h) < 0.01); } });
+test('bed lies away from the player whichever way it was marked', () => { for (const [l, r] of [[[-0.6, 0, -0.3], [1.3, 0, -0.3]], [[1.3, 0, -0.3], [-0.6, 0, -0.3]]]) { const b = L.makeBed(l, r, 0.5, 0.25); near(b.back, [0, 0, -1]); assert.ok(Math.abs(b.dist - 0.3) < 1e-6); assert.ok(L.onBed(b, 0.5, 0.4)[2] < -0.6); } });
+test('she comes out about a metre away in a narrow room, and stays on the bed edge', () => { const b = L.makeBed([-0.6, 0, -0.3], [1.3, 0, -0.3], 0.5, 0.25), a = L.exitAlong(b), p = L.add(b.l, b.e, a); assert.ok(a > 0.3 && a < b.width - 0.3); assert.ok(Math.hypot(p[0], p[2]) > 0.8, String(Math.hypot(p[0], p[2]))); const tiny = L.makeBed([-0.3, 0, -0.3], [0.3, 0, -0.3], 0.5), t = L.exitAlong(tiny); assert.ok(t >= 0.29 && t <= 0.31); });
+test('standing ghost is never inside the player', () => { assert.ok(Math.hypot(...L.standAt([0.2, 0, 0.2])) > 0.84); near(L.standAt([0, 0, 2]), [0, 0, 2]); });
+test('bad marks are refused', () => { assert.ok(!L.validBed([0, 0, -1], [0.1, 0, -1], 0.5)); assert.ok(!L.validBed([0, 0, -1], [1, 0, -1], null)); assert.ok(L.validBed([0, 0, -1], [1, 0, -1], 0.5)); });
