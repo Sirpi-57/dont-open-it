@@ -12,7 +12,7 @@ export const torch = light;
 export function walk(canvas, { setup, frame }) {
   return new Promise((ok, no) => {
     const XR8 = window.XR8; let begun = false, three;
-    const give = setTimeout(() => { if (!begun) stop(new Error('camera')); }, 20000), stop = e => { clearTimeout(give); try { XR8.stop(); XR8.clearCameraPipelineModules(); } catch { /* already stopped */ } no(e); };
+    const give = setTimeout(() => { if (!begun) stop(new Error('camera')); }, 75000), stop = e => { clearTimeout(give); try { XR8.stop(); XR8.clearCameraPipelineModules(); } catch { /* already stopped */ } no(e); };
     XR8.XrController.configure({ disableWorldTracking: !!eye.still, scale: 'absolute' });
     XR8.addCameraPipelineModules([XR8.CameraPixelArray.pipelineModule({ luminance: false, maxDimension: LONG }), XR8.XrController.pipelineModule(), {
       name: 'house',
@@ -39,10 +39,12 @@ export function walk(canvas, { setup, frame }) {
 // A real point the camera can see at this place on the screen, or null.
 export function hit(x, y) { if (eye.mode !== 'walk' || eye.still) return null; const r = window.XR8.XrController.hitTest(x, y, ['FEATURE_POINT']); return r.length ? r.map(h => [h.position.x, h.position.y, h.position.z]) : null; }
 
+// iPhones need a moment to let go of the camera after the walking tracker stops.
+async function openCamera() { const want = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } }; for (let i = 0; ; i++) { try { return await navigator.mediaDevices.getUserMedia(want); } catch (e) { if (i > 2 || e.name === 'NotAllowedError') throw e; await new Promise(r => setTimeout(r, 900)); } } }
 // Turning only: the plain camera and the phone's gyroscope. Used when walking tracking cannot start.
 export async function turn(canvas, { setup, frame, source }) {
-  const video = document.createElement('video'); video.playsInline = video.muted = true; const still = source?.getContext ? source : null, stream = still ? null : source || await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
-  if (stream) { eye.track = stream.getVideoTracks()[0]; video.srcObject = stream; await video.play(); } eye.mode = 'turn'; eye.tracking = 'NORMAL';
+  const video = document.createElement('video'); video.playsInline = video.muted = true; const still = source?.getContext ? source : null, stream = still ? null : source || await openCamera();
+  if (stream) { eye.track = stream.getVideoTracks()[0]; video.srcObject = stream; try { await video.play(); } catch { await new Promise(r => setTimeout(r, 600)); await video.play(); } } eye.mode = 'turn'; eye.tracking = 'NORMAL';
   const three = setup(canvas, null), { camera } = three, small = document.createElement('canvas'), x = small.getContext('2d', { willReadFrequently: true }), tex = new THREE.Texture(still || video); tex.colorSpace = THREE.NoColorSpace; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.isVideoTexture = true; tex.update = () => {}; // sent to the screen only when a new picture is searched for the hand
  
   const q0 = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), e = new THREE.Euler(), rad = Math.PI / 180; let pose = null, first = null;

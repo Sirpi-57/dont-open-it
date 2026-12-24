@@ -12,7 +12,7 @@ fresh();
 export function look(image, now) {
   if (!image) return; const dt = Math.min(.2, Math.max(.008, (now - prev) / 1000)); prev = now; const t0 = performance.now(), r = Hand.find(image, now), t1 = performance.now(); hand.ms += (t1 - t0 - hand.ms) * .1; hand.looked++; hand.new = false;
   const s = r && Hand.solve(r.lm, r.wl, hand.tan = tangents());
-  if (!s) { if (now - hand.last > 140 && !blank) { handPicture(null, image.width, image.height); blank = true; } if (now - hand.last > 260) { hand.seen = false; fresh(); } return; }
+  if (!s) { if (now - hand.last > 200 && !blank) { handPicture(null, image.width, image.height); blank = true; } if (now - hand.last > 260) { hand.seen = false; fresh(); } return; }
   if (!hand.seen && now - hand.last > 1500) { Hand.forget(); votes = 0; } hand.found++; hand.new = true; votes = Math.max(-6, Math.min(6, votes + (r.left ? 1 : -1))); const { along, out } = Hand.palm(s.w, votes > 0), g = Hand.grip(s.w), [tx, ty] = hand.tan;
   const [z] = f.z.step([Math.log(-s.at[2])], dt), far = Math.exp(z), depth = s.w.map(p => Math.max(.1, far - p[2]));
   const c = Hand.cut(image.data, image.width, image.height, r.lm, depth); handPicture(c, image.width, image.height); blank = false; hand.cutMs += (performance.now() - t1 - hand.cutMs) * .1;
@@ -31,6 +31,8 @@ const SIT = {
 };
 function turned(map) { const M = hand.mirror, dirs = { t: V(M, 0, 0), a: V(0, 1, 0), o: V(0, 0, 1) }, get = k => { const v = dirs[k.slice(-1)].clone(); return k[0] === '-' ? v.negate() : v; }, b = {}; for (const k in map) b[k] = get(map[k]); if (!b.x) b.x = b.y.clone().cross(b.z); if (!b.y) b.y = b.z.clone().cross(b.x); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(b.x, b.y, b.z)); }
 
+// Where the pistol points, on the screen, and how close to a target counts (parts of the screen's height).
+export const AIM = .12; export const aimSpot = () => ({ x: hand.x, y: hand.y - .2 });
 export class Thing {
   constructor(o, name = o.name) { this.o = o; this.name = name; this.state = 'lying'; this.front = 0; this.blend = 1; this.kick = 0; this.lit = 0; }
   put(p, yaw = 0) { this.o.position.copy(p); this.o.rotation.set(0, yaw, 0); if (this.name === 'Pistol') { this.o.rotation.set(0, yaw, Math.PI / 2, 'YXZ'); this.o.position.y += .022; } if (this.name === 'Doll') { this.o.rotation.set(-Math.PI / 2, 0, yaw, 'YXZ'); this.o.rotation.set(-Math.PI / 2, yaw, 0, 'YXZ'); this.o.position.y += .05; } this.floor = p.y; this.home = { p: this.o.position.clone(), q: this.o.quaternion.clone() }; this.o.visible = true; this.state = 'lying'; tell(this.o, { held: 0, lit: 0 }); }
@@ -43,13 +45,15 @@ export class Thing {
     const { o } = this, sit = SIT[this.name], cam = view.camera; let event = '';
     if (this.state === 'lying') {
       const near = this.near(); this.lit = ease(this.lit, near ? .8 + .2 * Math.sin(now / 160) : 0, dt, 10); tell(o, { lit: this.lit }); this.reach = near;
-      if (near && hand.new && hand.grip > .56 && now - hand.openAt < 1300) { this.state = 'held'; this.blend = 0; this.from = { p: o.position.clone().applyMatrix4(cam.matrixWorldInverse), q: cam.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(o.quaternion) }; this.since = now; this.down = 0; tell(o, { held: 1, lit: 0 }); this.front = 0; event = 'grab'; }
+      this.over = near && hand.grip > .5 ? (this.over || 0) + dt : 0; if (near && hand.new && (hand.grip > .56 && now - hand.openAt < 1300 || this.over > .45)) { this.over = 0; this.state = 'held'; this.blend = 0; this.from = { p: o.position.clone().applyMatrix4(cam.matrixWorldInverse), q: cam.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(o.quaternion) }; this.since = now; this.down = 0; tell(o, { held: 1, lit: 0 }); this.front = 0; event = 'grab'; }
     }
     if (this.state === 'held') {
-      if (!hand.seen) { if (now - hand.last > 900) { this.fall(); event = 'lost'; } return event; }
-      const k = hand.k, q = hand.q.clone().multiply(turned(sit.flat).slerp(turned(sit.shut), k)), palmUp = V(0, 0, 1).applyQuaternion(hand.q), size = o.scale.x;
-      if (this.name === 'Pistol' && k > .5) { const fwd = V(0, 1, 0).applyQuaternion(hand.q), up = V(hand.mirror, 0, 0).applyQuaternion(hand.q); this.raw = fwd.clone(); let to = fwd.clone(); if (target) { const d = target.clone().applyMatrix4(cam.matrixWorldInverse).sub(hand.at).normalize(); this.off = Math.min(fwd.angleTo(d), V(0, 0, -1).angleTo(target.clone().applyMatrix4(cam.matrixWorldInverse)) * 1.7 + .1) * 57.3; // the pistol or the phone itself may do the pointing
-        const pull = THREE.MathUtils.smoothstep(38 - this.off, 0, 16) * .92; to.lerp(d, pull).normalize(); } else this.off = 180; up.lerp(V(0, 1, 0), .6); to.addScaledVector(V(0, 1, 0), this.kick * .7).normalize(); q.setFromRotationMatrix(new THREE.Matrix4().lookAt(V(), to, up)); }
+      if (!hand.seen) { if (now - hand.last > 900) o.visible = false; if (now - hand.last > 6000) { o.visible = true; this.fall(); event = 'lost'; } return event; } o.visible = true; // it leaves the picture with your hand and comes back with it
+      const k = this.k = this.name === 'Pistol' ? THREE.MathUtils.smoothstep(hand.grip, .1, .3) : hand.k, q = hand.q.clone().multiply(turned(sit.flat).slerp(turned(sit.shut), k)), palmUp = V(0, 0, 1).applyQuaternion(hand.q), size = o.scale.x;
+      if (this.name === 'Pistol' && k > .5) { // it points where you look over your fist: the spot a little above the hand
+        const from = hand.at, far = target ? target.clone().applyMatrix4(cam.matrixWorldInverse) : null, spot = aimSpot(), d = far ? -far.z : 1.4, e = cam.projectionMatrixInverse.elements, to = V((spot.x * 2 - 1) * e[0] * d, (1 - spot.y * 2) * e[5] * d, -d); this.off = 9;
+        if (far) { const o = onScreen(target); this.off = Math.hypot((o.x - spot.x) * innerWidth / innerHeight, o.y - spot.y); to.lerp(far, THREE.MathUtils.smoothstep(AIM + .06 - this.off, 0, .08)); }
+        this.to = to.clone().applyMatrix4(cam.matrixWorld); const way = to.sub(from).normalize(); way.addScaledVector(V(0, 1, 0), this.kick * .5).normalize(); const tilt = V(0, 1, 0).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion()).invert()); q.setFromRotationMatrix(new THREE.Matrix4().lookAt(V(), way, tilt.lerp(V(0, 1, 0), .5))); }
       const grab = V(...(sit.mid || [0, 0, 0])).lerp(V(...sit.at), k).applyQuaternion(q), at = hand.at.clone().addScaledVector(palmUp, (1 - k) * sit.lie).sub(grab); at.z += this.kick * .04; this.kick *= Math.exp(-dt * 8);
       this.blend = Math.min(1, this.blend + dt / .22); const e = 1 - (1 - this.blend) ** 3; if (e < 1) { at.lerpVectors(this.from.p, at, e); q.slerpQuaternions(this.from.q, q, e); }
       if (!this.soft) this.soft = q.clone(); this.soft.slerp(q, 1 - Math.exp(-dt * 26)); o.quaternion.copy(cam.getWorldQuaternion(new THREE.Quaternion())).multiply(e < 1 ? q : this.soft); o.position.copy(at).applyMatrix4(cam.matrixWorld);
@@ -61,6 +65,6 @@ export class Thing {
     if (this.state === 'falling') { this.v += 9.8 * dt; o.position.y -= this.v * dt; o.quaternion.slerp(this.home.q, 1 - Math.exp(-dt * 9)); if (o.position.y <= this.home.p.y) { o.position.y = this.home.p.y; o.quaternion.copy(this.home.q); this.state = 'lying'; event = 'land'; } }
     return event;
   }
-  fall() { handShadow(0, 0, 1, 0); const o = this.o, cam = view.camera.getWorldPosition(V()), d = o.position.clone().sub(this.home.p); d.y = 0; if (o.position.y < this.home.p.y || d.length() > .7 || (this.others || []).some(t => t !== this && t.state !== 'gone' && Math.hypot(t.o.position.x - o.position.x, t.o.position.z - o.position.z) < .15) || cam.distanceTo(o.position) > 1.2) { o.position.x = this.home.p.x; o.position.z = this.home.p.z; o.position.y = Math.max(o.position.y, this.home.p.y + .1); } this.state = 'falling'; this.v = 0; this.soft = null; tell(o, { held: 0, lit: 0 }); }
+  fall() { handShadow(0, 0, 1, 0); const o = this.o, cam = view.camera.getWorldPosition(V()), d = o.position.clone().sub(this.home.p); d.y = 0; if (o.position.y < this.home.p.y || d.length() > .7 || (this.others || []).some(t => t !== this && t.state !== 'gone' && Math.hypot(t.o.position.x - o.position.x, t.o.position.z - o.position.z) < .15) || cam.distanceTo(o.position) > 1.2) { o.position.x = this.home.p.x; o.position.z = this.home.p.z; o.position.y = Math.max(o.position.y, this.home.p.y + .1); } this.state = 'falling'; this.v = 0; this.soft = null; o.visible = true; tell(o, { held: 0, lit: 0 }); }
   hide() { this.o.visible = false; this.state = 'gone'; handShadow(0, 0, 1, 0); }
 }
