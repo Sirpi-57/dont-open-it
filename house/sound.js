@@ -89,6 +89,7 @@ export async function voice(names) { await Promise.all(names.map(async n => { tr
 export function speak(s, name, level = 2.6) { if (!voices[name]) return whisper(s, 5); const b = ctx.createBufferSource(), g = ctx.createGain(); b.buffer = voices[name]; b.playbackRate.value = 0.9; g.gain.value = level; b.connect(g); g.connect(to(s)); b.start(); }
 export function glass() { const t = ctx.currentTime; noise(out, t, 0.25, 'highpass', 3000, 0.7, 4, 0.001); for (let i = 0; i < 14; i++) tone(out, t + Math.random() * 0.5, 2200 + Math.random() * 4200, 2000 + Math.random() * 3000, 0.12 + Math.random() * 0.3, 0.5); }
 export function door(s) { const t = ctx.currentTime, d = to(s); for (let i = 0; i < 26; i++) tone(d, t + i * (0.05 + Math.random() * 0.02), 190 + i * 9 + Math.random() * 60, 150 + i * 6, 0.07, 1.1, 'sawtooth'); }
+const hiss = (s, len = 1.2) => { const t = ctx.currentTime, d = to(s); noise(d, t, len, 'highpass', 1900, .6, 1.5, .03); noise(d, t, len, 'bandpass', 620, .8, .8, .03); }; export { hiss as static };
 export function buzz(times = 1) { // iPhone browsers have no vibration; flicking a switch gives a tiny tap on some versions, and a low thump does the rest
   if (navigator.vibrate) { navigator.vibrate(times > 1 ? [90, 40, 140] : 40); return; }
   for (let i = 0; i < times; i++) setTimeout(() => { const l = document.createElement('label'), b = document.createElement('input'); b.type = 'checkbox'; b.setAttribute('switch', ''); l.style.display = 'none'; l.append(b); document.head.append(l); l.click(); l.remove(); }, i * 45);

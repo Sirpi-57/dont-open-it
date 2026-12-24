@@ -8,6 +8,7 @@ import { Room } from './keep.js';
 import { snap } from './snap.js';
 import { Leaf, look } from './leaf.js';
 import { Threads, cracks, snow, wipe } from './paint.js';
+import * as Game from './play.js';
 const snd = new Proxy(sounds, { get: (o, k) => typeof o[k] !== 'function' ? undefined : (...a) => { try { return o[k](...a); } catch { return undefined; } } }); // a sound that cannot play never stops anything
 const { eye } = Eye, { V, view } = View, $ = id => document.getElementById(id), sleep = s => new Promise(r => setTimeout(r, s * 1000));
 export const S = { step: 'title', has: { bath: 1, mirror: 1, glass: 1, cupboards: 1, tv: 0 }, things: [], tick: null, plane: 0, spot: V() };
@@ -48,7 +49,7 @@ export async function begin(fake) {
 }
 
 // ---- each camera picture
-let threads, last = 0, frames = 0, fpsAt = 0, helper, busy = false, nextLook = 0; export const room = new Room();
+let threads, last = 0, frames = 0, fpsAt = 0, helper, busy = false, nextLook = 0, turnTry = 0; export const room = new Room();
 const back = q => { if (q.did === 'more') return; if (q.did === 'learn') { const t = S.things.find(t => t.id === q.id); if (t) t.points = q.points; return; } busy = false; for (const id of q.asked) { const t = room.things.find(t => t.id === id); if (!t) continue; const f = q.found.find(f => f.id === id); if (f && q.stamp.now > t.born && room.believe(t, f.o, q.stamp)) t.miss = 0; else t.miss = (t.miss || 0) + 1; } };
 const work = m => { if (helper === undefined) { try { helper = new Worker(new URL('./spot-worker.js', import.meta.url), { type: 'module' }); helper.onmessage = e => back(e.data); helper.onerror = () => { helper = null; busy = false; }; } catch { helper = null; } } if (helper) helper.postMessage(m); else import('./spot.js').then(s => setTimeout(() => back(s.handle(m)), 0)); };
 const copy = i => ({ width: i.width, height: i.height, data: i.data });
@@ -59,8 +60,8 @@ function frame({ image, texture, map, now }) {
   eye.raw = { p: cam.position.toArray(), q: cam.quaternion.toArray() }; const q = room.step(eye.raw, eye.tracking, now); cam.position.set(0, 0, 0); cam.quaternion.fromArray(q); cam.updateMatrixWorld(true); // the phone is always the middle; things are placed around it
   const d = V(0, 0, -1).applyQuaternion(cam.quaternion); S.yaw = Math.atan2(d.x, -d.z) * 57.3; try { snd.turn(S.yaw); } catch { /* no sound yet */ }
   if (!threads) return; if (image) S.catch?.(image, q, now);
-  if (image && !busy && now > nextLook && room.things.length && $('photo').hidden) { nextLook = now + 90; busy = true; const seen = t => { const g = room.at(t), p = P.see(q, S.tan, P.put(g, t.top, t.w / 2, t.h / 2)); return (room.sure(t) ? 0 : 2) + (p[2] > 0 ? Math.hypot(p[0] - .5, p[1] - .5) : 3) + (t.asked || 0) * -.4; }, list = [...room.things].sort((a, b) => seen(a) - seen(b)); list.forEach((t, i) => { t.asked = i < 3 ? 0 : (t.asked || 0) + 1; }); work({ do: 'look', image: copy(image), q, tan: S.tan, stamp: room.stamp(now), list: list.slice(0, 3).map(t => ({ id: t.id, guess: room.sure(t) ? room.at(t) : null, tight: room.sure(t) > .4 && (t.miss || 0) < 2 })) }); }
-  threads.begin(cam); for (const t of room.things) { const o = room.draw(t, dt, now); t.r = { x: o.t[0], y: o.t[1], z: o.t[2], u: [Math.cos(o.a), Math.sin(o.a)], w: t.w, h: t.h, deep: 0 }; } S.tick?.(dt, now); threads.end();
+  if (image && !busy && now > nextLook && room.things.length && $('photo').hidden) { nextLook = now + 90; busy = true; const seen = t => { const g = room.at(t), p = P.see(q, S.tan, P.put(g, t.top, t.w / 2, t.h / 2)); return (room.sure(t) ? 0 : 2) + (p[2] > 0 ? Math.hypot(p[0] - .5, p[1] - .5) : 3) + (t.asked || 0) * -.4; }, list = [...room.things].sort((a, b) => seen(a) - seen(b)); list.forEach((t, i) => { t.asked = i < 3 ? 0 : (t.asked || 0) + 1; }); /* the tracker can lose its sense of direction: a bed that stays unfound is also looked for turned the other ways */ const lost = list.slice(0, 3).some(t => t.top && (t.miss || 0) > 8), twist = lost && ++turnTry % 2 ? (turnTry >> 1) % 21 * .3 : 0; work({ do: 'look', image: copy(image), q, tan: S.tan, twist, stamp: room.stamp(now), list: list.slice(0, 3).map(t => ({ id: t.id, guess: room.sure(t) ? room.at(t) : null, tight: room.sure(t) > .4 && (t.miss || 0) < 2 })) }); }
+  threads.begin(cam); for (const t of room.things) { const o = room.draw(t, dt, now); t.r = { x: o.t[0], y: o.t[1], z: o.t[2], u: [Math.cos(o.a), Math.sin(o.a)], w: t.w, h: t.h, deep: 0 }; } if (S.game) { threads.end(); Game.frame(image, dt, now); return; } S.tick?.(dt, now); threads.end();
 }
 // The thread around a real thing, exactly through the corners the player saw in the picture.
 const trace = (t, faint) => { const c = t.quad.map(p => P.put(t.show, t.top, ...p)); for (let i = 0; i < 4; i++) threads.line(c[i], c[(i + 1) % 4], faint); };
@@ -116,8 +117,16 @@ async function four(t) {
     const g = s.g, o = P.lying(pts.map(p => P.put(g, true, ...p))); if (!o || Math.max(o.w, o.h) > 4.5 || Math.min(o.w, o.h) < .4) { sorry = 'Those corners do not make a bed. Once more.'; drop(); continue; }
     const [u, v] = P.back2(g, true, o.t), da = o.a - g.a, m = .15; Object.assign(t, { w: o.w, h: o.h, quad: o.quad, box: [-m, -m, o.w + m, o.h + m], hole: null, miss: 0 }); room.add(t, { a: o.a, t: o.t }, s.stamp); t.born = last;
     got.forEach((c, i) => work({ do: i ? 'more' : 'learn', id: t.id, image: c.image, q: c.q, tan: c.tan, o: { a: c.g.a + da, t: P.put(c.g, true, u, v) }, top: true, box: t.box }));
-    $('guide').setAttribute('hidden', ''); S.step = 'fit bed'; say(t.name, 'Is the red line around it?'); S.tick = () => { if (room.sure(t)) trace(t); }; const again = await ask(['Yes', 'Again']); S.tick = null; $('ui').classList.remove('slim'); if (!again) return true; drop();
+    $('guide').setAttribute('hidden', ''); S.step = 'fit bed'; say(t.name, 'Is the red line around it?'); S.tick = () => { if (room.sure(t)) trace(t); }; const again = await ask(['Yes', 'Again']); S.tick = null; if (!again) { await below(t); $('ui').classList.remove('slim'); return true; } $('ui').classList.remove('slim'); drop();
   }
+}
+// How high the bed is, and the gap under it: she needs to know where she can hide. The dot meets the upright side of the bed that faces us.
+function side(t, r) { const g = room.at(t), c = [[0, 0], [t.w, 0], [t.w, t.h], [0, t.h]].map(p => P.put(g, true, ...p)), mid = P.put(g, true, t.w / 2, t.h / 2); let best = null; for (let i = 0; i < 4; i++) { const a = c[i], b = c[(i + 1) % 4], e = [b[0] - a[0], b[2] - a[2]], l = Math.hypot(...e); let n = [-e[1] / l, e[0] / l]; if ((mid[0] - a[0]) * n[0] + (mid[2] - a[2]) * n[1] > 0) n = n.map(v => -v); const d = r[0] * n[0] + r[2] * n[1], k = (a[0] * n[0] + a[2] * n[1]) / d; if (d > -.08 || !(k > 0)) continue; const x = r[0] * k, z = r[2] * k, u = ((x - a[0]) * e[0] + (z - a[2]) * e[1]) / l, y = r[1] * k; if (u < -.35 || u > l + .35) continue; if (!best || k > best.k) best = { k, i, u, down: a[1] - y, a, b }; } return best; }
+async function below(t) {
+  const dot = () => [innerWidth / 2, innerHeight * .4], ring = () => { const [x, y] = dot(), d = `M${x - 17} ${y}a17 17 0 1 0 34 0a17 17 0 1 0-34 0M${x - .1} ${y}h.2`; for (const p of $('guide').children) p.setAttribute('d', d); };
+  S.step = 'under bed'; say('Under the bed', 'Is there an open gap a cat could walk into?'); const gap = !await ask(['Yes, a gap', 'No, closed']); let floor = 0, low = 0, sorry = '';
+  const point = async (label, text) => { S.step = label; for (;;) { say('Under the bed', sorry || text); sorry = ''; $('guide').removeAttribute('hidden'); ring(); addEventListener('resize', ring); S.tick = () => { if (!room.sure(t)) return; trace(t, true); const s = side(t, P.rayOf(room.q, S.tan, ...inPicture(dot()))); if (s && s.down > 0 && s.down < 1.1) { const dn = p => [p[0], p[1] - s.down, p[2]]; threads.line(dn(s.a), dn(s.b)); threads.line(s.a, dn(s.a), true); threads.line(s.b, dn(s.b), true); } }; const no = await ask(['Mark', 'Skip']); S.tick = null; removeEventListener('resize', ring); $('guide').setAttribute('hidden', ''); if (no) return 0; const s = room.sure(t) ? side(t, P.rayOf(room.q, S.tan, ...inPicture(dot()))) : null; if (s && s.down > .04 && s.down < 1.1) { snd.knock?.(null, 1); return s.down; } sorry = 'Point at the side of the bed that faces you.'; } };
+  floor = await point('floor bed', 'Put the red line where the bed meets the floor.'); if (gap) low = await point('gap bed', 'Now put the line on the bottom edge of the bed.'); t.tall = floor > .15 ? floor : .5; t.gap = gap ? Math.max(.14, Math.min(t.tall - .08, low > .05 && low < t.tall ? t.tall - low : .25)) : 0;
 }
 async function one(t) {
   S.now = t; t.skip = false; t.top = t.kind === 'bed'; room.things = room.things.filter(o => o !== t); t.quad = null; pips(); let sorry = '';
@@ -138,8 +147,11 @@ async function check() {
 }
 const SEE = '../../house/voice/see', sound = t => { const c = P.put(t.show, t.top, t.w / 2, t.h / 2), s = snd.spot(Math.atan2(c[0], -c[2]) * 57.3, Math.max(.6, Math.hypot(c[0], c[2]))); setTimeout(() => { try { s.end(); } catch { /* quiet */ } }, 4000); return s; };
 async function run() {
-  plan(); snd.voice?.([SEE]); const t0 = performance.now(); for (const t of S.things) await one(t); S.took = Math.round((performance.now() - t0) / 1000); while (!await check());
-  S.step = 'end'; S.house = { things: S.things.map(({ id, kind, w, h, quad, state, skip }) => ({ id, kind, w, h, quad, state, skip })) }; say('Your room is ready', S.things.some(t => t.skip) ? 'She will leave out what you skipped.' : 'She has seen every door.'); S.tick = (dt, now) => { for (const t of room.things) if (room.shown(t) > .15 && now - t.seen < 9000) trace(t, true); }; await ask(['Mark another room']); location.reload();
+  plan(); snd.voice?.([SEE]); const t0 = performance.now(); for (const t of S.things) await one(t); S.took = Math.round((performance.now() - t0) / 1000); Game.ready(snd).catch(() => {}); while (!await check());
+  S.step = 'end'; S.house = { things: S.things.map(({ id, kind, w, h, quad, state, skip, tall, gap }) => ({ id, kind, w, h, quad, state, skip, tall, gap })) }; if (!S.things.some(t => t.top && !t.skip)) { say('She needs a bed', 'The game is played around it.'); await ask(['Mark the bed']); await one(S.things.find(t => t.kind === 'bed')); return run2(); } return run2();
 }
-window.lab = { S, eye, view, View, Eye, room, things: {}, hand: { seen: false, ms: 0, cutMs: 0, grip: 0 }, P, begin, down };
+async function run2() {
+  for (;;) { S.step = 'end'; const bath = S.things.some(t => /bathdoor|glass/.test(t.id) && !t.skip); say('Your room is ready', 'Keep a light on so she can find you. The screen makes it night. Clear the floor around the bed.'); S.tick = (dt, now) => { for (const t of room.things) if (room.shown(t) > .15 && now - t.seen < 9000) trace(t, true); }; const list = bath ? ['Room and bathroom', 'Only the room', 'Fix a mark'] : ['Start', 'Fix a mark'], i = await ask(list); if (list[i] === 'Fix a mark') { S.tick = null; say('What is off?', ''); const n = await ask(S.things.map(t => t.name)); await one(S.things[n]); continue; } S.tick = null; await Game.play({ S, room, snd, say, ask, look, mapOf, leaf: look, bath: bath && i === 0, inPicture }); }
+}
+window.lab = { Game, S, eye, view, View, Eye, room, things: {}, hand: { seen: false, ms: 0, cutMs: 0, grip: 0 }, P, begin, down };
 title();

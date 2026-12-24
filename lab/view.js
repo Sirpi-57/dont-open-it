@@ -6,10 +6,11 @@ export const V = (...a) => new THREE.Vector3(...a);
 export const view = { props: {} };
 // Real sizes: how big each thing is compared with the model file.
 const SIZE = { Key: .92, Photo: .60, Doll: .78, Pistol: .80, Board: 1, Planchette: 1, Candle: 1.25, Bell: .8 };
-const U = { uVideo: { value: null }, uFit: { value: new THREE.Vector2(1, 1) }, uFlip: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uHand: { value: null }, uDim: { value: 0.86 }, uSpot: { value: new THREE.Vector4(.5, .5, .1, 0) }, uTall: { value: 1 } };
-const HEAD = `uniform sampler2D uVideo, uHand; uniform vec2 uFit, uRes; uniform float uFlip, uDim, uTall; uniform vec4 uSpot;
+const U = { uVideo: { value: null }, uFit: { value: new THREE.Vector2(1, 1) }, uFlip: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uHand: { value: null }, uDim: { value: 0.86 }, uSpot: { value: new THREE.Vector4(.5, .5, .1, 0) }, uTall: { value: 1 }, uNight: { value: 0 }, uBeam: { value: 1 } };
+const HEAD = `uniform sampler2D uVideo, uHand; uniform vec2 uFit, uRes; uniform float uFlip, uDim, uTall, uNight, uBeam; uniform vec4 uSpot;
 vec2 seen() { return (gl_FragCoord.xy / uRes - .5) * uFit + .5; }
-vec3 room(vec2 v) { return texture2D(uVideo, vec2(v.x, mix(v.y, 1. - v.y, uFlip))).rgb * uDim; }
+vec3 room(vec2 v) { vec3 c = texture2D(uVideo, vec2(v.x, mix(v.y, 1. - v.y, uFlip))).rgb * uDim; if (uNight < .001) return c; // night: the lit room is shown as if only a torch lights it
+  vec2 d = ((v - .5) / uFit + vec2(0., .04)) * vec2(uTall * uFit.x / uFit.y, 1.); float r = length(d), beam = (1. - smoothstep(.10, .47, r)) * uBeam, l = dot(c, vec3(.3, .59, .11)); vec3 far = l * l * vec3(.070, .085, .115), near = pow(c, vec3(1.45)) * vec3(1.12, 1., .82) * 1.1; return mix(c, far + near * beam, uNight); }
 vec4 hand(vec2 v);
 vec3 roomHere(vec2 v) { vec2 d = (v - uSpot.xy) * vec2(uTall, 1.); return room(v) * (1. - uSpot.w * exp(-dot(d, d) / (uSpot.z * uSpot.z)) * smoothstep(.3, .7, hand(v).r)); } // with the shadow of what you hold
 vec4 hand(vec2 v) { return texture2D(uHand, vec2(v.x, 1. - v.y)); }
@@ -31,7 +32,7 @@ let wide = 0;
 function size() { const w = innerWidth, h = innerHeight; if (renderer.domElement.dataset.walk && wide === w) return; wide = w; /* the walking engine measured this size: Safari's bars sliding must not change it */ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(w, h, false); }
 
 // Every thing we draw asks, for each dot on the screen: is my player's real hand in front of me here? If so it shows the camera picture instead.
-function under(m, name) {
+export function under(m, name) {
   if (m.userData.under) return; m.userData.under = true; m.userData.held = { value: 0 }; m.userData.front = { value: 1 }; m.userData.lit = { value: 0 }; const clear = m.transparent;
   m.onBeforeCompile = s => { Object.assign(s.uniforms, U, { uHeld: m.userData.held, uFront: m.userData.front, uLit: m.userData.lit });
     s.fragmentShader = s.fragmentShader.replace('void main() {', HEAD + 'uniform float uHeld, uFront, uLit;\nvoid main() {').replace('#include <map_fragment>', '#include <map_fragment>\n' + (/Key|Pistol/.test(name) ? '{ float g = dot(diffuseColor.rgb, vec3(.3, .59, .11)), red = smoothstep(.45, .8, (diffuseColor.r - diffuseColor.b) / (diffuseColor.r + .02)); vec3 iron = mix(vec3(.115, .12, .125), vec3(.15, .15, .15), smoothstep(.02, .25, g)); iron = mix(iron, vec3(.13, .10, .08), red * .35); diffuseColor.rgb = mix(diffuseColor.rgb, iron, METAL * .95); }' : '')).replace('METAL', /wood|walnut|grip|stock/i.test(m.name) ? '0.' : '1.').replace('#include <dithering_fragment>', `#include <dithering_fragment>
@@ -55,7 +56,7 @@ export function tell(o, { held, front, lit }) { o.traverse(c => { if (c.isMesh) 
 
 // Things are lit as brightly as your room looks in the camera, so a board does not glow in a dark room.
 let bright = .35;
-export function matchLight({ data, width, height }) { let s = 0, n = 0; for (let y = height * .2 | 0; y < height * .85; y += 9) for (let x = width * .1 | 0; x < width * .9; x += 9) { const i = (y * width + x) * 4; s += data[i] * .3 + data[i + 1] * .59 + data[i + 2] * .11; n++; } bright += (s / n / 255 - bright) * .06; view.bright = bright; renderer.toneMappingExposure = Math.max(.3, Math.min(1.15, .16 + bright * 1.75)); }
+export function matchLight({ data, width, height }) { let s = 0, n = 0; for (let y = height * .2 | 0; y < height * .85; y += 9) for (let x = width * .1 | 0; x < width * .9; x += 9) { const i = (y * width + x) * 4; s += data[i] * .3 + data[i + 1] * .59 + data[i + 2] * .11; n++; } bright += (s / n / 255 - bright) * .06; view.bright = bright; if (U.uNight.value > .5) return; renderer.toneMappingExposure = Math.max(.3, Math.min(1.15, .16 + bright * 1.75)); }
 // The letter under the pointer, shown in its glass.
 let glass, shown = '';
 export function lens(p, u, v, letters, W, D) { let best = '', far = .021; for (const k in letters) { const [a, b] = letters[k], d = Math.hypot((a - u) * W, (b - v) * D); if (d < far) { far = d; best = k; } } if (!glass) { const c = document.createElement('canvas'); c.width = c.height = 128; glass = { x: c.getContext('2d'), t: new THREE.CanvasTexture(c) }; glass.t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.CircleGeometry(.0165, 32), new THREE.MeshBasicMaterial({ map: glass.t, transparent: true, toneMapped: false })); m.rotation.x = -Math.PI / 2; m.position.set(0, .0185, -.012); m.renderOrder = 5; under(m.material, 'glass'); p.add(m); glass.m = m; }
@@ -79,3 +80,5 @@ export function ray(x, y) { const v = V(x * 2 - 1, 1 - y * 2, .5).unproject(came
 export function onPlane(x, y, h) { const { o, d } = ray(x, y); if (d.y > -.05) return null; const t = (h - o.y) / d.y; return t > 0 && t < 6 ? o.addScaledVector(d, t) : null; }
 export function candle(p) { glow.intensity = p ? .28 + Math.sin(performance.now() / 90) * .03 + Math.sin(performance.now() / 37) * .02 : 0; if (p) glow.position.copy(p).add(V(0, .16, 0)); for (const f of flames) { const t = performance.now() / 1000 + f.id; f.scale.set(.042 + Math.sin(t * 13) * .002, .062 + Math.sin(t * 9) * .005, 1); } }
 export function render() { renderer.resetState(); renderer.clear(true, true, true); renderer.render(scene, camera); renderer.resetState(); }
+// How dark the room is shown (0 as it is, 1 night) and how strong the torch is.
+export function night(k, beam = 1, lamp = 1) { U.uNight.value = k; U.uBeam.value = beam; torch.intensity = k > .5 ? 7.5 * beam * lamp : 2.6; torch.angle = k > .5 ? .5 : .75; scene.environmentIntensity = k > .5 ? .025 + .03 * beam : .28; if (k > .5) renderer.toneMappingExposure = .95; }
