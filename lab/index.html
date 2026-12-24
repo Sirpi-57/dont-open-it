@@ -1,0 +1,47 @@
+<!doctype html>
+<!--
+This product includes the XR Engine software developed by Niantic Spatial, Inc.
+Copyright (c) 2026 Niantic Spatial, Inc. All rights reserved.
+License: https://github.com/8thwall/engine/blob/main/LICENSE
+The software is provided as is, without warranties, under that agreement.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070706">
+<meta name="robots" content="noindex">
+<title>Hand test</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@700&family=Sofia+Sans:wght@400;700&display=swap">
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#070706;color:#ece7db;font:18px/1.4 'Sofia Sans',system-ui,sans-serif;touch-action:none}
+[hidden]{display:none!important}
+.full{position:absolute;inset:0;width:100%;height:100%}
+#ui{position:absolute;left:24px;right:24px;bottom:max(28px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;text-shadow:0 1px 6px #000,0 0 18px #000;pointer-events:none;max-width:520px;margin:0 auto}
+h1{margin:0;font:700 clamp(38px,11.5vw,54px)/.95 'Grenze Gotisch',Georgia,serif}
+p{margin:0}p:empty,h1:empty{display:none}
+#row{display:flex;gap:10px;flex-wrap:wrap}#row:empty{display:none}
+button{flex:1 1 auto;min-height:56px;border:0;border-radius:6px;padding:0 14px;font:700 18px 'Sofia Sans',system-ui,sans-serif;background:#ece7db;color:#12100d;pointer-events:auto;touch-action:manipulation}
+button.alt{background:rgba(7,7,6,.7);color:#ece7db;box-shadow:inset 0 0 0 1.5px rgba(236,231,219,.55)}
+button:focus-visible{outline:3px solid #e6b35c;outline-offset:2px}
+#upright{display:none;background:#070706;place-content:center;text-align:center;padding:24px}
+@media (orientation:landscape) and (max-height:500px){#upright{display:grid}}
+#row.homes{display:grid;grid-template-columns:1fr 1fr}#row button:disabled{opacity:.38}
+#world{width:100%;height:100%;display:block;touch-action:none}
+#fade{background:linear-gradient(180deg,rgba(7,7,6,.5),transparent 14%,transparent 66%,rgba(7,7,6,.85));pointer-events:none}
+#tools{position:absolute;top:max(14px,env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+#tools button{flex:none;min-height:44px;font-size:16px}#stats{font-size:14px;text-shadow:0 1px 4px #000}
+button:disabled{opacity:.4}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="world" class="full"></canvas><div id="fade" class="full"></div>
+<div id="tools" hidden><span id="stats"></span><button id="torch" class="alt">Torch off</button></div>
+<div id="ui"><h1 id="head"></h1><p id="text" aria-live="polite"></p><div id="row"></div></div>
+<div id="upright" class="full"><p>Hold your phone upright.</p></div>
+<script type="module" src="lab.js"></script>
+</body>
+</html>
