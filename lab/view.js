@@ -43,8 +43,10 @@ export function under(m, name) {
   ${clear ? 'gl_FragColor.a *= 1. - cover;' : 'gl_FragColor.rgb = mix(gl_FragColor.rgb, roomHere(v), cover);'} }`); };
   m.customProgramCacheKey = () => 'under' + clear + name + m.name; m.needsUpdate = true;
 }
-export async function load() {
-  const g = (await new GLTFLoader().loadAsync('../room/props.glb')).scene, blob = document.createElement('canvas'); blob.width = blob.height = 128; const x = blob.getContext('2d'), gr = x.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.8)'); gr.addColorStop(.45, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const dark = new THREE.CanvasTexture(blob);
+// Sends every picture of a model to the graphics chip one by one and lets go of the browser's own copy: an iPhone closes a page that keeps both.
+export async function settle(root) { const all = new Set(); root.traverse(o => { for (const m of [].concat(o.material || [])) for (const k in m) if (m[k]?.isTexture) all.add(m[k]); }); for (const t of all) { if (!t.image?.close) continue; renderer.resetState(); renderer.initTexture(t); renderer.resetState(); t.image.close(); await new Promise(r => setTimeout(r, 30)); } }
+export async function load(file = '../room/props.glb') {
+  const g = (await new GLTFLoader().loadAsync(file)).scene, blob = document.createElement('canvas'); blob.width = blob.height = 128; const x = blob.getContext('2d'), gr = x.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.8)'); gr.addColorStop(.45, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const dark = new THREE.CanvasTexture(blob);
   const fire = new THREE.TextureLoader().load('../room/flame.png'); fire.colorSpace = THREE.SRGBColorSpace; view.fire = fire;
   for (const o of [...g.children]) { const holder = new THREE.Group(), k = SIZE[o.name] || 1; o.position.set(0, 0, 0); o.scale.setScalar(k); holder.add(o); holder.visible = false; holder.name = o.name; const b = new THREE.Box3().setFromObject(o), s = b.getSize(V()); holder.userData = { size: s, mid: b.getCenter(V()), r: Math.max(s.x, s.z) / 2 };
     const m = new THREE.Mesh(new THREE.PlaneGeometry(s.x * 1.3 + .02, s.z * 1.3 + .02), new THREE.MeshBasicMaterial({ map: dark, transparent: true, depthWrite: false, toneMapped: false })); m.rotation.x = -Math.PI / 2; m.position.set(holder.userData.mid.x, .002, holder.userData.mid.z); m.renderOrder = -50; m.name = 'shade'; holder.add(m);

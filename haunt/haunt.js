@@ -9,6 +9,7 @@ import { snap } from './snap.js';
 import { Leaf, look } from './leaf.js';
 import { Threads, cracks, snow, wipe } from './paint.js';
 import * as Game from './play.js';
+import * as Marks from './marks.js';
 const snd = new Proxy(sounds, { get: (o, k) => typeof o[k] !== 'function' ? undefined : (...a) => { try { return o[k](...a); } catch { return undefined; } } }); // a sound that cannot play never stops anything
 const { eye } = Eye, { V, view } = View, $ = id => document.getElementById(id), sleep = s => new Promise(r => setTimeout(r, s * 1000));
 export const S = { step: 'title', has: { bath: 1, mirror: 1, glass: 1, cupboards: 1, tv: 0 }, things: [], tick: null, plane: 0, spot: V() };
@@ -19,7 +20,11 @@ const ask = list => new Promise(ok => { $('row').replaceChildren(...list.map((n,
 const row = (top, high, id, name, opts) => `<fieldset class="on" style="top:${top}%;height:${high}%" data-id="${id}"><legend class="carved">${name}</legend><div class="pick">${opts ? opts.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join('') : '<button type="button" class="num" data-d="-1" aria-label="One less">\u2212</button><output class="carved" aria-live="polite"></output><button type="button" class="num" data-d="1" aria-label="One more">+</button>'}</div></fieldset>`;
 function title() {
   $('page').innerHTML = `<div class="on carved" id="title"><small>Welcome to the</small><h1>Haunted House</h1></div><div class="on carved" id="warn"><p>Your own room becomes the house.</p><p>Sound on. Loud noises and flashing lights.</p></div><div class="go"><button type="button">Come in</button></div>`;
-  $('page').querySelector('.go button').onclick = () => { try { snd.start()?.catch?.(() => {}); snd.door(null); } catch { /* no sound */ } S.moving = allow(); fetching(); questions(); };
+  $('page').querySelector('.go button').onclick = () => { try { snd.start()?.catch?.(() => {}); snd.door(null); } catch { /* no sound */ } S.moving = allow(); fetching(); again().then(m => m ? welcome(m) : questions()); }; const again = () => /[?&]test/.test(location.search) && !/[?&]marks/.test(location.search) ? Promise.resolve(null) : Marks.last();
+}
+function welcome(m) {
+  S.step = 'welcome'; $('page').innerHTML = '<div class="on carved" id="load"><h2>She remembers this room</h2><p>Your last marks are still here.</p></div><div class="go two"><button type="button">Use them</button><button type="button">Mark again</button></div>'; const [a, b] = $('page').querySelectorAll('.go button');
+  a.onclick = () => { snd.creak?.(null); S.has = m.has; S.old = m; begin(); }; b.onclick = () => { snd.click?.(); questions(); };
 }
 async function allow() { const r = [window.DeviceMotionEvent, window.DeviceOrientationEvent].map(E => { try { return E?.requestPermission?.(); } catch { return null; } }); return (await Promise.allSettled(r)).every(x => x.status === 'fulfilled' && (!x.value || x.value === 'granted')); }
 function questions() {
@@ -31,7 +36,7 @@ function questions() {
 }
 
 // ---- downloads: what marking needs first; the hands and the ghost come quietly while you mark
-const X = 'https://cdn.jsdelivr.net/npm/@8thwall/engine-binary@1.0.0/dist/', MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', FIRST = [[X + 'xr.js', 1036695], [X + 'xr-slam.js', 5538007]], LATER = [[MP + 'vision_bundle.mjs', 137735], [MP + 'wasm/vision_wasm_internal.js', 204284], [MP + 'wasm/vision_wasm_internal.wasm', 9574032], ['https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', 7819105], ['../room/props.glb', 3432016], ['../ghost.glb', 10318532]];
+const X = 'https://cdn.jsdelivr.net/npm/@8thwall/engine-binary@1.0.0/dist/', MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', FIRST = [[X + 'xr.js', 1036695], [X + 'xr-slam.js', 5538007]], LATER = [[MP + 'vision_bundle.mjs', 137735], [MP + 'wasm/vision_wasm_internal.js', 204284], [MP + 'wasm/vision_wasm_internal.wasm', 9574032], ['https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', 7819105], ['./props.glb', 1281956], ['./ghost.glb', 9323276]];
 export const down = { got: 0, all: FIRST.reduce((s, f) => s + f[1], 0), first: null, later: null };
 async function pull([url], count) { for (let i = 0; i < 3; i++) { let n = 0; try { const r = await fetch(url), b = r.body.getReader(); if (!r.ok) throw 0; for (;;) { const { done, value } = await b.read(); if (done) return true; n += value.length; if (count) down.got += value.length; } } catch { if (count) down.got -= n; await sleep(1 + i); } } return false; }
 function fetching() { down.first ||= Promise.all(FIRST.map(f => pull(f, true))); }
@@ -51,7 +56,7 @@ export async function begin(fake) {
 // ---- each camera picture
 let threads, last = 0, frames = 0, fpsAt = 0, helper, busy = false, nextLook = 0, turnTry = 0; export const room = new Room();
 const back = q => { if (q.did === 'more') return; if (q.did === 'learn') { const t = S.things.find(t => t.id === q.id); if (t) t.points = q.points; return; } busy = false; for (const id of q.asked) { const t = room.things.find(t => t.id === id); if (!t) continue; const f = q.found.find(f => f.id === id); if (f && q.stamp.now > t.born && room.believe(t, f.o, q.stamp)) t.miss = 0; else t.miss = (t.miss || 0) + 1; } };
-const work = m => { if (helper === undefined) { try { helper = new Worker(new URL('./spot-worker.js', import.meta.url), { type: 'module' }); helper.onmessage = e => back(e.data); helper.onerror = () => { helper = null; busy = false; }; } catch { helper = null; } } if (helper) helper.postMessage(m); else import('./spot.js').then(s => setTimeout(() => back(s.handle(m)), 0)); };
+const lessons = {}, work = m => { if (m.do === 'learn') lessons[m.id] = [m]; else if (m.do === 'more') (lessons[m.id] ||= []).push(m); if (helper === undefined) { try { helper = new Worker(new URL('./spot-worker.js', import.meta.url), { type: 'module' }); helper.onmessage = e => back(e.data); helper.onerror = () => { helper = null; busy = false; }; } catch { helper = null; } } if (helper) helper.postMessage(m); else import('./spot.js').then(s => setTimeout(() => back(s.handle(m)), 0)); };
 const copy = i => ({ width: i.width, height: i.height, data: i.data });
 function frame({ image, texture, map, now }) {
   const dt = Math.min(.1, (now - last) / 1000 || .016); last = now; frames++; if (now - fpsAt > 1000) { eye.fps = Math.round(frames * 1000 / (now - fpsAt)); frames = 0; fpsAt = now; }
@@ -143,15 +148,20 @@ async function check() {
       if (look2 && t.leaf && !room.exact(t)) t.leaf.was = null; else if (look2 && t.leaf) { const map = mapOf(room.at(t), t), im = S.fresh, s = t.leaf.step(now, (x, y) => look(im, map, x, y)); if (s) { t.state = s; say(s === 'open' ? `${t.name} is open` : `${t.name} is shut`, ''); if (s === 'open') snd.door?.(sound(t)); else snd.knock?.(sound(t), 2); } }
       seen[t.id] = on ? (seen[t.id] || 0) + dt : 0; if (seen[t.id] > .7 && !t.done) { t.done = true; if (t.kind === 'mirror') { t.trick = cracks(t); view.scene.add(t.trick); snd.glass?.(); } else if (t.kind === 'tv') { t.trick = snow(t); view.scene.add(t.trick); setTimeout(() => snd.speak?.(sound(t), SEE), 1100); } else if (t.kind === 'bed') snd.creak?.(sound(t)); else snd.knock?.(sound(t), 3); } } };
   const a = await ask(['Everything fits', 'Fix something']); S.tick = null; for (const t of all) { if (t.trick) wipe(t.trick); t.trick = null; t.done = false; } if (!a) return true;
-  say('What is off?', ''); const i = await ask(['Nothing', ...S.things.map(t => t.name)]); if (i) await one(S.things[i - 1]); return false;
+  say('What is off?', ''); const i = await ask(['Nothing', ...S.things.map(t => t.name)]); if (i) { await one(S.things[i - 1]); keep(); } return false;
 }
 const SEE = '../../house/voice/see', sound = t => { const c = P.put(t.show, t.top, t.w / 2, t.h / 2), s = snd.spot(Math.atan2(c[0], -c[2]) * 57.3, Math.max(.6, Math.hypot(c[0], c[2]))); setTimeout(() => { try { s.end(); } catch { /* quiet */ } }, 4000); return s; };
+const keep = () => Marks.save(S.has, S.things, room, lessons);
+// Last time's marks: where the things are now is not known yet; each is found again by its picture.
+function restore(m) {
+  S.things = m.things.map(({ shut, open, place, ...t }) => { if (place) { room.add(t, place, { path: room.path, jump: -1, gone: room.gone, now: -1e9 }); t.loose = true; if (shut) { t.leaf = new Leaf(); Object.assign(t.leaf, { shut, open: open || null, state: 'shut' }); t.state = 'shut'; } } return t; }); for (const l of m.lessons) work(l); S.old = null;
+}
 async function run() {
-  plan(); snd.voice?.([SEE]); const t0 = performance.now(); for (const t of S.things) await one(t); S.took = Math.round((performance.now() - t0) / 1000); Game.ready(snd).catch(() => {}); while (!await check());
-  S.step = 'end'; S.house = { things: S.things.map(({ id, kind, w, h, quad, state, skip, tall, gap }) => ({ id, kind, w, h, quad, state, skip, tall, gap })) }; if (!S.things.some(t => t.top && !t.skip)) { say('She needs a bed', 'The game is played around it.'); await ask(['Mark the bed']); await one(S.things.find(t => t.kind === 'bed')); return run2(); } return run2();
+  snd.voice?.([SEE]); const t0 = performance.now(); if (S.old) restore(S.old); else { plan(); for (const t of S.things) await one(t); } S.took = Math.round((performance.now() - t0) / 1000); keep(); $('still').width = $('still').height = 0; shotTo?.dispose(); shotTo = null; /* the big stills are let go before the game comes in */ Game.ready(snd).catch(() => {}); while (!await check());
+  S.step = 'end'; S.house = { things: S.things.map(({ id, kind, w, h, quad, state, skip, tall, gap }) => ({ id, kind, w, h, quad, state, skip, tall, gap })) }; if (!S.things.some(t => t.top && !t.skip)) { say('She needs a bed', 'The game is played around it.'); await ask(['Mark the bed']); await one(S.things.find(t => t.kind === 'bed')); keep(); return run2(); } return run2();
 }
 async function run2() {
-  for (;;) { S.step = 'end'; const bath = S.things.some(t => /bathdoor|glass/.test(t.id) && !t.skip); say('Your room is ready', 'Keep a light on so she can find you. The screen makes it night. Clear the floor around the bed.'); S.tick = (dt, now) => { for (const t of room.things) if (room.shown(t) > .15 && now - t.seen < 9000) trace(t, true); }; const list = bath ? ['Room and bathroom', 'Only the room', 'Fix a mark'] : ['Start', 'Fix a mark'], i = await ask(list); if (list[i] === 'Fix a mark') { S.tick = null; say('What is off?', ''); const n = await ask(S.things.map(t => t.name)); await one(S.things[n]); continue; } S.tick = null; await Game.play({ S, room, snd, say, ask, look, mapOf, leaf: look, bath: bath && i === 0, inPicture }); }
+  for (;;) { S.step = 'end'; const bath = S.things.some(t => /bathdoor|glass/.test(t.id) && !t.skip); say('Your room is ready', 'Keep a light on so she can find you. The screen makes it night. Clear the floor around the bed.'); S.tick = (dt, now) => { for (const t of room.things) if (room.shown(t) > .15 && now - t.seen < 9000) trace(t, true); }; const list = bath ? ['Room and bathroom', 'Only the room', 'Fix a mark'] : ['Start', 'Fix a mark'], i = await ask(list); if (list[i] === 'Fix a mark') { S.tick = null; say('What is off?', ''); const n = await ask(S.things.map(t => t.name)); await one(S.things[n]); keep(); continue; } S.tick = null; await Game.play({ S, room, snd, say, ask, look, mapOf, leaf: look, bath: bath && i === 0, inPicture }); }
 }
 window.lab = { Game, S, eye, view, View, Eye, room, things: {}, hand: { seen: false, ms: 0, cutMs: 0, grip: 0 }, P, begin, down };
 title();

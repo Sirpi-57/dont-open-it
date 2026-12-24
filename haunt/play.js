@@ -13,7 +13,7 @@ export const g = { beat: '', beam: 1, night: 0, lives: 2, shots: 0, hits: 0, log
 let C, S, room, snd, bed, clock = 0, tick = null, arrow = null, letters, loads, anchors = {}, extra = [], ears = new Set(), leafFor = null, dips = [], heart = 0, heartAt = 0, ambient = 0, gun, props = {}, target = null, dot, smoke;
 
 // ---- what the game needs, made ready while you are still looking at your marks
-export function ready(sound) { return loads ||= (async () => { await View.load(); [letters] = await Promise.all([fetch('../room/letters.json').then(r => r.json()), Her.load(), sound.voice?.(VOICES)]); if (!g.noHands) { await Hand.load(); g.hands = true; } })(); }
+export function ready(sound) { return loads ||= (async () => { if (!g.noHands) { await Hand.load(); g.hands = true; } await View.load('./props.glb'); for (const o of Object.values(view.props)) await View.settle(o); await Her.load(); [letters] = await Promise.all([fetch('../room/letters.json').then(r => r.json()), sound.voice?.(VOICES)]); })(); }
 
 // ---- time. Everything waits on the game's own frames, so nothing runs on while the page is hidden.
 const waits = new Set(), until = (test, limit = Infinity) => new Promise(ok => { const w = { test, end: clock + limit, ok }; waits.add(w); }), wait = s => until(() => false, s);

@@ -1,17 +1,17 @@
 // Her: how she moves, looks at you and tilts her head. Placed in the room's own space (the bed's corner is the middle, y 0 is the top of the bed).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { V, view, under } from '../lab/view.js';
+import { V, view, under, settle } from '../lab/view.js';
 const Q = () => new THREE.Quaternion(), NONE = Q();
 export const G = { clips: {}, lead: {}, high: {}, stare: 0, tilt: 0, clip: '', ready: false };
 let glow, her, model, mixer, action, head, neck = [], morphs = [], blob, tv;
 export async function load() {
-  const g = await new GLTFLoader().loadAsync('../ghost.glb'); model = g.scene; her = new THREE.Group(); her.add(model); her.visible = false; her.name = 'her'; view.scene.add(her);
+  const g = await new GLTFLoader().loadAsync('./ghost.glb'); model = g.scene; her = new THREE.Group(); her.add(model); her.visible = false; her.name = 'her'; view.scene.add(her);
   model.traverse(o => { if (o.isBone && /Head$/.test(o.name)) head = o; if (o.morphTargetDictionary && 'Scream' in o.morphTargetDictionary) morphs.push([o, o.morphTargetDictionary.Scream]); if (o.isMesh) { o.frustumCulled = false; o.castShadow = o.receiveShadow = true; for (const m of [].concat(o.material)) { if (m.alphaTest) { m.alphaToCoverage = true; m.alphaTest = .35; } if (m.map) m.map.anisotropy = 4; under(m, 'her'); } } });
   her.updateMatrixWorld(true); neck = [head.parent, head].map(b => [b, V(0, 0, 1).applyQuaternion(b.getWorldQuaternion(Q()).invert())]); mixer = new THREE.AnimationMixer(model); for (const c of g.animations) if (c.duration > .1) G.clips[c.name] = c;
   for (const [n, c] of Object.entries(G.clips)) { const a = mixer.clipAction(c); a.play(); let z = 0, y = 0; for (let i = 0; i < 8; i++) { mixer.setTime(c.duration * i / 8); her.updateMatrixWorld(true); const h = head.getWorldPosition(V()); z += h.z / 8; y += h.y / 8; } a.stop(); G.lead[n] = z; G.high[n] = y; } // how far her head is in front of her feet, and how high
   const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), r = x.createRadialGradient(64, 64, 4, 64, 64, 64); r.addColorStop(0, 'rgba(0,0,0,.85)'); r.addColorStop(.5, 'rgba(0,0,0,.4)'); r.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = r; x.fillRect(0, 0, 128, 128);
-  blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, toneMapped: false })); blob.rotation.x = -Math.PI / 2; blob.renderOrder = 1; blob.visible = false; view.scene.add(blob); glow = new THREE.PointLight(0xffe2c4, 0, 1.1, 1.6); view.scene.add(glow); /* a little light from below her chin, so her face is never lost in her own hair */ play('idle', { fade: 0 }); G.ready = true;
+  blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, toneMapped: false })); blob.rotation.x = -Math.PI / 2; blob.renderOrder = 1; blob.visible = false; view.scene.add(blob); glow = new THREE.PointLight(0xffe2c4, 0, 1.1, 1.6); view.scene.add(glow); /* a little light from below her chin, so her face is never lost in her own hair */ play('idle', { fade: 0 }); await settle(model); G.ready = true;
 }
 export function play(name, { speed = 1, once = false, fade = .2, from = 0 } = {}) { const a = mixer.clipAction(G.clips[name]); if (a !== action) { a.reset(); a.time = from * G.clips[name].duration; a.play(); if (action && fade) a.crossFadeFrom(action, fade, false); else action?.stop(); action = a; } a.timeScale = speed; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity); a.clampWhenFinished = once; G.clip = name; if (!fade) mixer.update(0); }
 export const scream = v => { for (const [o, i] of morphs) o.morphTargetInfluences[i] = v; };
