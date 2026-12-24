@@ -15,6 +15,15 @@ export function rectangle(rays, top, size) {
   let best = null, at = face; for (const [step, n] of [[.06, 21], [.01, 7], [.0015, 8]]) { const c = at; for (let i = -n; i <= n; i++) { const r = test(c + i * step); if (r && (!best || r.e < best.e)) { best = r; at = c + i * step; } } } if (!best) return null;
   const k = size.y || (size.h ? size.h / best.h : size.w / best.w), o = { a: wrap(at), t: put(best.o, top, best.s, best.v).map(v => v * k) }; return { ...o, w: best.w * k, h: best.h * k, off: best.e };
 }
+// The spot on the thing's own surface that lies at p.
+export const back2 = (o, top, p) => { const c = Math.cos(o.a), n = Math.sin(o.a), x = p[0] - o.t[0], z = p[2] - o.t[2]; return [x * c + z * n, top ? x * n - z * c : p[1] - o.t[1]]; };
+// Four corners of a bed top, pointed at one by one in any order, as spots around the phone -> the bed. null when they do not make a bed.
+export function lying(p) {
+  const mx = (p[0][0] + p[1][0] + p[2][0] + p[3][0]) / 4, mz = (p[0][2] + p[1][2] + p[2][2] + p[3][2]) / 4, l = Math.hypot(mx, mz) || 1, r = [-mz / l, mx / l], c = [...p].sort((a, b) => Math.atan2(mz - a[2], a[0] - mx) - Math.atan2(mz - b[2], b[0] - mx));
+  for (let i = 0; i < 4; i++) { const [a, b, d] = [c[i], c[(i + 1) % 4], c[(i + 2) % 4]]; if ((b[0] - a[0]) * (b[2] - d[2]) - (a[2] - b[2]) * (d[0] - b[0]) < .06) return null; }
+  let k = 0, best = -9; for (let i = 0; i < 4; i++) { const a = c[i], b = c[(i + 1) % 4], d = ((b[0] - a[0]) * r[0] + (b[2] - a[2]) * r[1]) / Math.hypot(b[0] - a[0], b[2] - a[2]); if (d > best) { best = d; k = i; } }
+  const s = [0, 1, 2, 3].map(i => c[(k + i) % 4]), o = rectangle(s.map(v => { const n = Math.hypot(...v); return v.map(e => e / n); }), true, { y: -p[0][1] }); return o && { ...o, quad: s.map(v => back2(o, true, v)) };
+}
 // Best place for known spots seen along rays. P: [s, v, rx, ry, rz] each. Returns the place moved from o.
 export function polish(o, top, P, rounds = 8, soft = .01) {
   let { a, t } = o; t = [...t]; for (let n = 0; n < rounds; n++) { const A = [0, 1, 2, 3].map(() => [0, 0, 0, 0]), b = [0, 0, 0, 0], c = Math.cos(a), s = Math.sin(a);
