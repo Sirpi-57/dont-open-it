@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070706">
+<meta name="robots" content="noindex">
+<title>Do not open</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@700&family=Sofia+Sans:wght@400;700&display=swap">
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#070706;color:#ece7db;font:18px/1.4 'Sofia Sans',system-ui,sans-serif;touch-action:none}
+[hidden]{display:none!important}
+.full{position:absolute;inset:0;width:100%;height:100%}
+#stage{overflow:hidden}
+#cam{object-fit:cover}
+#shade{background:linear-gradient(180deg,transparent 48%,rgba(7,7,6,.96) 82%);opacity:.6;pointer-events:none}
+#dark{background:radial-gradient(circle at 50% 46%,transparent 16%,rgba(0,0,0,.5) 56%,rgba(0,0,0,.92));opacity:0;transition:opacity .4s;pointer-events:none}
+#black{background:#000;opacity:0;pointer-events:none}
+#red{box-shadow:inset 0 0 120px 36px #c5281c;opacity:0;transition:opacity .4s;pointer-events:none}
+#aim{position:absolute;left:50%;top:50%;width:92px;height:92px;margin:-46px;transform:rotate(-90deg);pointer-events:none}
+#turn{position:absolute;top:44%;font:700 22px 'Sofia Sans',system-ui,sans-serif;text-shadow:0 1px 6px #000,0 0 16px #000}
+#turn.left{left:20px}#turn.right{right:20px}
+#top{position:absolute;top:max(18px,env(safe-area-inset-top));left:24px;right:24px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+#top svg{width:24px;height:44px}
+#found{display:flex;gap:14px;font-weight:700;text-shadow:0 1px 6px #000}#found span{opacity:.35}#found .got{opacity:1;color:#e6b35c}
+#world{touch-action:none}#shade.on{opacity:1}#shots{position:absolute;right:24px;bottom:max(110px,env(safe-area-inset-bottom));display:flex;gap:6px;pointer-events:none}#shots i{width:9px;height:26px;border-radius:3px 3px 1px 1px;background:#e6b35c}#shots i.no{opacity:.22}#cross{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#ece7db;box-shadow:0 0 6px #000;pointer-events:none}
+#count{position:absolute;top:max(64px,env(safe-area-inset-top));left:0;right:0;text-align:center;font:700 88px/1 'Grenze Gotisch',Georgia,serif;pointer-events:none}
+#ui{position:absolute;left:24px;right:24px;bottom:max(28px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;text-shadow:0 1px 6px #000,0 0 18px #000;pointer-events:none;max-width:520px;margin:0 auto}
+h1{margin:0;font:700 clamp(38px,11.5vw,54px)/.95 'Grenze Gotisch',Georgia,serif}
+p{margin:0}p:empty,h1:empty{display:none}
+#row{display:flex;gap:10px;flex-wrap:wrap}#row:empty{display:none}
+button{flex:1 1 auto;min-height:56px;border:0;border-radius:6px;padding:0 14px;font:700 18px 'Sofia Sans',system-ui,sans-serif;background:#ece7db;color:#12100d;pointer-events:auto;touch-action:manipulation}
+button.alt{background:rgba(7,7,6,.7);color:#ece7db;box-shadow:inset 0 0 0 1.5px rgba(236,231,219,.55)}
+button:focus-visible{outline:3px solid #e6b35c;outline-offset:2px}
+#meter{height:12px;border-radius:3px;background:rgba(236,231,219,.25);overflow:hidden}#meter i{display:block;height:100%;width:0;background:#c5281c}
+#upright{display:none;background:#070706;place-content:center;text-align:center;padding:24px}
+@media (orientation:landscape) and (max-height:500px){#upright{display:grid}}
+.chip{position:absolute;transform:translate(-50%,-50%);padding:3px 10px;border-radius:4px;background:rgba(7,7,6,.78);color:#e6b35c;font-weight:700;pointer-events:none}
+#sweep{position:absolute;left:24px;right:24px;top:max(20px,env(safe-area-inset-top));display:grid;grid-template-columns:repeat(12,1fr);gap:4px;pointer-events:none}#sweep i{height:9px;border-radius:2px;background:rgba(236,231,219,.25)}#sweep i.on{background:#e6b35c}
+#row.homes{display:grid;grid-template-columns:1fr 1fr}#row button:disabled{opacity:.38}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="stage" class="full">
+<video id="cam" class="full" playsinline muted autoplay></video>
+<div id="dark" class="full"></div>
+<canvas id="world" class="full"></canvas>
+<div id="red" class="full"></div><div id="black" class="full"></div><div id="shade" class="full on"></div>
+</div>
+<svg id="aim" viewBox="0 0 92 92" fill="none" stroke-width="5" hidden><circle cx="46" cy="46" r="42" stroke="rgba(236,231,219,.4)"/><circle id="ring" cx="46" cy="46" r="42" stroke="#e6b35c" stroke-dasharray="264" stroke-dashoffset="264"/></svg>
+<div id="cross" hidden></div><div id="turn" hidden></div>
+<div id="top" hidden><div id="lives"></div><div id="found"><span>Photo</span><span>Doll</span><span>Key</span></div></div>
+<div id="sweep" hidden></div><div id="chips"></div>
+<div id="shots" hidden><i></i><i></i></div>
+<div id="ui"><h1 id="head"></h1><p id="text" aria-live="polite"></p><div id="row"></div></div>
+<div id="upright" class="full"><p>Hold your phone upright.</p></div>
+<script type="module" src="game.js?v=1"></script>
+</body>
+</html>
