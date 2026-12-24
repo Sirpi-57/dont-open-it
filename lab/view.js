@@ -10,6 +10,8 @@ const U = { uVideo: { value: null }, uFit: { value: new THREE.Vector2(1, 1) }, u
 const HEAD = `uniform sampler2D uVideo, uHand; uniform vec2 uFit, uRes; uniform float uFlip, uDim, uTall; uniform vec4 uSpot;
 vec2 seen() { return (gl_FragCoord.xy / uRes - .5) * uFit + .5; }
 vec3 room(vec2 v) { return texture2D(uVideo, vec2(v.x, mix(v.y, 1. - v.y, uFlip))).rgb * uDim; }
+vec4 hand(vec2 v);
+vec3 roomHere(vec2 v) { vec2 d = (v - uSpot.xy) * vec2(uTall, 1.); return room(v) * (1. - uSpot.w * exp(-dot(d, d) / (uSpot.z * uSpot.z)) * smoothstep(.3, .7, hand(v).r)); } // with the shadow of what you hold
 vec4 hand(vec2 v) { return texture2D(uHand, vec2(v.x, 1. - v.y)); }
 `;
 let renderer, scene, camera, back, handTex, torch, glow, flames = [], env;
@@ -22,7 +24,7 @@ export function setup(canvas, gl) {
   torch = new THREE.SpotLight(0xfff1dc, 2.6, 9, .75, .9, 1.25); torch.position.set(.035, .06, .02); torch.target.position.set(0, 0, -3); torch.castShadow = true; torch.shadow.mapSize.set(1024, 1024); torch.shadow.camera.near = .1; torch.shadow.camera.far = 5; torch.shadow.bias = -.001; torch.shadow.normalBias = .01; torch.shadow.radius = 5; camera.add(torch, torch.target);
   glow = new THREE.PointLight(0xffbd80, 0, 2.5, 1.8); scene.add(glow); view.flash = new THREE.PointLight(0xffc27a, 0, 6, 1.5); camera.add(view.flash);
   handTex = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); U.uHand.value = handTex;
-  back = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: U, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'void main() { gl_Position = vec4(position.xy, 1., 1.); }', fragmentShader: HEAD + `void main() { vec2 v = seen(); vec3 c = room(v); vec2 d = (v - uSpot.xy) * vec2(uTall, 1.); float s = uSpot.w * exp(-dot(d, d) / (uSpot.z * uSpot.z)) * smoothstep(.3, .7, hand(v).r); gl_FragColor = vec4(c * (1. - s), 1.); }` })); back.frustumCulled = false; back.renderOrder = -100; scene.add(back);
+  back = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: U, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'void main() { gl_Position = vec4(position.xy, 1., 1.); }', fragmentShader: HEAD + `void main() { vec2 v = seen(); gl_FragColor = vec4(roomHere(v), 1.); }` })); back.frustumCulled = false; back.renderOrder = -100; scene.add(back);
   size(); addEventListener('resize', size); return { camera, render };
 }
 let wide = 0;
@@ -37,7 +39,7 @@ function under(m, name) {
   float cover = uHeld > .5 ? mine * mix(${/Photo|Doll/.test(name) ? 'smoothstep(.35, .65, h.a)' : 'smoothstep(.35, .65, h.b)'} * uFront, 1., clamp(uFront - 1., 0., 1.)) : mine * smoothstep(-.02, .02, far - h.g * 1.3);
   if (uHeld < .5) { float s = 0.; for (int i = 0; i < 5; i++) { float a = float(i) * 1.2566; s += hand(v + vec2(.016, .022) + .012 * vec2(cos(a), sin(a) * uTall)).r; } gl_FragColor.rgb *= 1. - .55 * s / 5.; }
   gl_FragColor.rgb += uLit * vec3(.30, .19, .06);
-  ${clear ? 'gl_FragColor.a *= 1. - cover;' : 'gl_FragColor.rgb = mix(gl_FragColor.rgb, room(v), cover);'} }`); };
+  ${clear ? 'gl_FragColor.a *= 1. - cover;' : 'gl_FragColor.rgb = mix(gl_FragColor.rgb, roomHere(v), cover);'} }`); };
   m.customProgramCacheKey = () => 'under' + clear + name + m.name; m.needsUpdate = true;
 }
 export async function load() {

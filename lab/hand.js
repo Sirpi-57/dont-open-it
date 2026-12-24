@@ -2,7 +2,7 @@
 // Google MediaPipe finds 21 points; the cut-out is made here from the same picture. Nothing leaves the phone.
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], len = a => Math.hypot(...a), unit = a => { const l = len(a) || 1; return a.map(v => v / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-let finder, second, lastTime = 0, spot = null, spotAt = 0, way = 0;
+let finder, second, lastTime = 0, spot = null, spotAt = -1e9, way = 0, idle = 0;
 
 export async function load(sure = [.35, .4, .4]) {
   const { FilesetResolver, HandLandmarker } = await import(MP + 'vision_bundle.mjs'), files = await FilesetResolver.forVisionTasks(MP + 'wasm');
@@ -13,7 +13,7 @@ export async function load(sure = [.35, .4, .4]) {
 }
 export function find(image, now) {
   if (!finder) return null; lastTime = Math.max(lastTime + 1, now); let r = finder.detectForVideo(image, lastTime); find.again = false;
-  if (!r.landmarks[0] && second) r = lookCloser(image, now) || r; if (r.landmarks[0]) { const p = r.landmarks[0][9]; spot = [p.x, p.y]; spotAt = now; }
+  if (!r.landmarks[0] && second && (now - spotAt < 1500 || ++idle % 4 === 0)) r = lookCloser(image, now) || r; if (r.landmarks[0]) { const p = r.landmarks[0][9]; spot = [p.x, p.y]; spotAt = now; }
   return r.landmarks[0] ? { lm: r.landmarks[0], wl: r.worldLandmarks[0], left: r.handedness[0][0].categoryName === 'Left', sure: r.handedness[0][0].score } : null;
 }
 
@@ -32,10 +32,16 @@ export function solve(lm, wl, [tx, ty]) {
   lm.forEach((p, i) => { const x = (2 * p.x - 1) * tx, y = (1 - 2 * p.y) * ty, k = [0, 5, 9, 13, 17].includes(i) ? 3 : 1; for (const [r, v] of [[[1, 0, x], -(w[i][0] + x * w[i][2])], [[0, 1, y], -(w[i][1] + y * w[i][2])]]) for (let m = 0; m < 3; m++) { b[m] += k * r[m] * v; for (let n = 0; n < 3; n++) A[m][n] += k * r[m] * r[n]; } });
   const det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]), D = det(A); if (Math.abs(D) < 1e-9) return null;
   const at = [0, 1, 2].map(c => det(A.map((r, i) => r.map((v, j) => j === c ? b[i] : v))) / D); at[2] = clamp(at[2], -1.3, -0.12);
+  const near = byeye(lm, [tx, ty]), z = clamp(-at[2], near * .9, near * 1.1); at[0] *= z / -at[2]; at[1] *= z / -at[2]; at[2] = -z;
   return { at, w };
 }
+// How far the hand must be for its palm to look this big. The palm's bones do not bend, so the least tilted one gives it away. Without this a hand seen from behind can be read as far too near, and what it holds turns giant.
+const SPAN = [[0, 5, .092], [0, 9, .090], [0, 13, .085], [0, 17, .082], [5, 17, .064], [1, 5, .064]];
+export function byeye(lm, [tx, ty]) { const d = SPAN.map(([a, b, l]) => l / (Math.hypot((lm[a].x - lm[b].x) * 2 * tx, (lm[a].y - lm[b].y) * 2 * ty) || 1e-6)).sort((a, b) => a - b); return clamp((d[0] + d[1]) / 2, .14, 1.3); }
 // The palm as three directions: along the fingers, out of the palm, and across the knuckles.
 export function palm(w, left) { const along = unit(sub(add(add(w[5], w[9]), w[13]).map(v => v / 3), w[0])), across = unit(sub(w[17], w[5])); let out = unit(cross(along, across)); if (left) out = out.map(v => -v); const side = unit(cross(out, along)); return { along, out, side }; }
+// Which way round the palm lies in the picture itself. For a right hand: above 0 you see its back, below 0 its palm.
+export function turn(lm, wide) { const a = [(lm[5].x - lm[0].x) * wide, lm[5].y - lm[0].y], b = [(lm[17].x - lm[0].x) * wide, lm[17].y - lm[0].y]; return (a[0] * b[1] - a[1] * b[0]) / (Math.hypot(...a) * Math.hypot(...b) || 1); }
 // 0 = open and flat, 1 = a closed fist.
 export function grip(w) { const f = [5, 9, 13, 17].map(i => { const a = sub(w[i + 1], w[i]), c = sub(w[i + 3], w[i + 1]), root = sub(w[i], w[0]), bend = Math.acos(clamp(dot(unit(root), unit(a)), -1, 1)) + Math.acos(clamp(dot(unit(a), unit(c)), -1, 1)); return clamp((bend - 0.6) / 1.7, 0, 1); }); f.sort((a, b) => a - b); return { all: (f[1] + f[2] + f[3]) / 3, pinch: len(sub(w[4], w[8])), index: f }; }
 
@@ -66,7 +72,7 @@ export function cut(d, W, H, lm, depth, small) {
   for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) { const x = x0 + gx * G, y = y0 + gy * G;
     let s = 1e9, zz = 9, zo = 9, far = 1e9, near = 0; for (let i = 0; i < seg.length; i++) { const g = seg[i], dx = g[2] - g[0], dy = g[3] - g[1], u = clamp(((x - g[0]) * dx + (y - g[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1), ex = x - g[0] - dx * u, ey = y - g[1] - dy * u, r = g[4] + (g[5] - g[4]) * u, e = Math.sqrt(ex * ex + ey * ey) - r; if (e < s) { s = e; near = i; } const z = g[6] + (g[7] - g[6]) * u; if (e < 0) { if (z < zz) zz = z; } else if (e < far) { far = e; zo = z; } }
     let inside = false; for (let i = 0, j = 5; i < 6; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside; } if (inside && s > -wide * .15) s = -wide * .15;
-    if (near === 15 && s < -wide * .03 && Math.hypot(x - P[0][0], y - P[0][1]) > wide * .45) s = -wide * .03; /* a forearm bends: there only the colour decides */ const k = gy * gw + gx; gs[k] = s / wide; gz[k] = zz < 9 ? zz : zo; gf[k] = near < 15 && near % 3 ? 255 : 0; gt[k] = near === 1 || near === 2 ? 255 : 0; }
+    if (near === 15 && s < -wide * .05 && Math.hypot(x - P[0][0], y - P[0][1]) > wide * .45) s = -wide * .05; /* a forearm bends: there only the colour decides */ const k = gy * gw + gx; gs[k] = s / wide; gz[k] = zz < 9 ? zz : zo; gf[k] = near < 15 && near % 3 ? 255 : 0; gt[k] = near === 1 || near === 2 ? 255 : 0; }
   for (let y = y0; y < y1; y++) { const fy = (y - y0) / G, iy = fy | 0, v = fy - iy; for (let x = x0; x < x1; x++) { const fx = (x - x0) / G, ix = fx | 0, u = fx - ix, k = iy * gw + ix, s = ((gs[k] * (1 - u) + gs[k + 1] * u) * (1 - v) + (gs[k + gw] * (1 - u) + gs[k + gw + 1] * u) * v), n = k + (u > .5 ? 1 : 0) + (v > .5 ? gw : 0), i = y * W + x, j = i * 4;
     S[i] = s; Z[i] = gz[n]; const mix = g => (g[k] * (1 - u) + g[k + 1] * u) * (1 - v) + (g[k + gw] * (1 - u) + g[k + gw + 1] * u) * v; buf.f[i] = mix(gf); buf.th[i] = mix(gt); if (s < -.07) { fg[bin(d, j)]++; nf++; } else if (s > .3) { bg[bin(d, j)]++; nb++; } } }
   if (nf < 20) return null; soften(fg); soften(bg); for (let i = 0; i < HB; i++) { fg[i] /= nf; bg[i] /= nb || 1; } if (!skin) skin = fg.slice(); else for (let i = 0; i < HB; i++) skin[i] += (fg[i] - skin[i]) * .15;

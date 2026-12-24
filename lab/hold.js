@@ -4,7 +4,7 @@ import * as Hand from './hand.js';
 import { V, view, tell, onScreen, handShadow, handPicture, tangents } from './view.js';
 const avg = (p, l) => l.reduce((s, i) => s.add(p[i]), V()).multiplyScalar(1 / l.length), ease = (a, b, dt, s) => a + (b - a) * (1 - Math.exp(-dt * s));
 export const hand = { seen: false, last: -1e9, grip: 0, ms: 0, cutMs: 0, found: 0, looked: 0 };
-let f = {}, prev = 0, votes = 0, openAt = -1e9, blank = true;
+let f = {}, prev = 0, votes = 0, flip = 0, openAt = -1e9, blank = true;
 const fresh = () => { f = { xy: new Hand.Steady(3, 1.6), z: new Hand.Steady(0.9, 5), q: null, tip: new Hand.Steady(3.5, 30) }; };
 fresh();
 
@@ -13,13 +13,13 @@ export function look(image, now) {
   if (!image) return; const dt = Math.min(.2, Math.max(.008, (now - prev) / 1000)); prev = now; const t0 = performance.now(), r = Hand.find(image, now), t1 = performance.now(); hand.ms += (t1 - t0 - hand.ms) * .1; hand.looked++; hand.new = false;
   const s = r && Hand.solve(r.lm, r.wl, hand.tan = tangents());
   if (!s) { if (now - hand.last > 200 && !blank) { handPicture(null, image.width, image.height); blank = true; } if (now - hand.last > 260) { hand.seen = false; fresh(); } return; }
-  if (!hand.seen && now - hand.last > 1500) { Hand.forget(); votes = 0; } hand.found++; hand.new = true; votes = Math.max(-6, Math.min(6, votes + (r.left ? 1 : -1))); const { along, out } = Hand.palm(s.w, votes > 0), g = Hand.grip(s.w), [tx, ty] = hand.tan;
+  if (!hand.seen && now - hand.last > 1500) { Hand.forget(); votes = 0; } hand.found++; hand.new = true; const g = Hand.grip(s.w), clear = (r.sure > .85 ? 1 : .3) * (g.all < .5 ? 1 : .2); votes = Math.max(-14, Math.min(14, votes + (r.left ? clear : -clear))); /* which hand: learnt from clear, open views */ const { along, out } = Hand.palm(s.w, votes > 0), turn = Hand.turn(r.lm, image.width / image.height) * (votes > 0 ? -1 : 1); if (hand.back == null || !hand.seen) hand.back = turn > 0; else { const b = turn > (hand.back ? -.2 : .2); flip = b !== hand.back ? flip + dt : 0; if (flip > .07) { hand.back = b; flip = 0; } } const [tx, ty] = hand.tan, odd = Math.abs(turn) > .35 && out[2] * (turn > 0 ? 1 : -1) > .1; // the bones disagree with what the picture shows: keep the last good turn
   const [z] = f.z.step([Math.log(-s.at[2])], dt), far = Math.exp(z), depth = s.w.map(p => Math.max(.1, far - p[2]));
   const c = Hand.cut(image.data, image.width, image.height, r.lm, depth); handPicture(c, image.width, image.height); blank = false; hand.cutMs += (performance.now() - t1 - hand.cutMs) * .1;
   const pts = r.lm.map((p, i) => V((2 * p.x - 1) * tx * depth[i], (1 - 2 * p.y) * ty * depth[i], -depth[i])), A = V(...along), O = V(...out), T = pts[5].clone().sub(pts[17]); T.addScaledVector(A, -T.dot(A)).addScaledVector(O, -T.dot(O)); const X = O.clone().cross(A).multiplyScalar(T.dot(O.clone().cross(A)) < 0 ? -1 : 1).normalize();
   const mirror = Math.sign(X.clone().cross(A).dot(O)) || 1, q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X.clone().multiplyScalar(mirror), A, O)); // x: towards the thumb (or away on the other hand), y: along the fingers, z: out of the palm
-  if (!f.q) f.q = q.clone(); else { const a = f.q.angleTo(q); f.q.slerp(q, 1 - Math.exp(-dt * (5 + a * 34))); }
-  const fist = avg(pts, [5, 9, 13, 8, 12, 16]), flat = avg(pts, [0, 5, 9, 13, 17]); hand.grip = ease(hand.grip, g.all, dt, 22); if (hand.grip < .42) openAt = now;
+  if (!f.q) f.q = q.clone(); else if (!odd) { const a = f.q.angleTo(q); f.q.slerp(q, 1 - Math.exp(-dt * (5 + a * 34))); }
+  const fist = avg(pts, [5, 9, 13, 8, 12, 16]), flat = avg(pts, [0, 5, 9, 13, 17]); hand.grip = hand.seen ? ease(hand.grip, g.all, dt, 22) : g.all; if (hand.grip < .42) openAt = now;
   const k = THREE.MathUtils.smoothstep(hand.grip, .35, .65), mid = flat.lerp(fist, k), [sx, sy] = f.xy.step([mid.x / -mid.z * 10, mid.y / -mid.z * 10], dt), md = -mid.z; Object.assign(hand, { seen: true, last: now, at: V(sx / 10 * md, sy / 10 * md, -md), k, q: f.q, mirror, far, pinch: g.pinch, openAt, pts, sure: r.sure });
   const [ux, uy] = f.tip.step([r.lm[8].x, r.lm[8].y], dt), fit = view.fit; hand.tip = { x: (ux - .5) / fit.x + .5, y: (uy - .5) / fit.y + .5 }; const w = hand.at.clone().applyMatrix4(view.camera.matrixWorld), o = onScreen(w); hand.x = o.x; hand.y = o.y;
 }
@@ -33,19 +33,21 @@ function turned(map) { const M = hand.mirror, dirs = { t: V(M, 0, 0), a: V(0, 1,
 
 // Where the pistol points, on the screen, and how close to a target counts (parts of the screen's height).
 export const AIM = .12; export const aimSpot = () => ({ x: hand.x, y: hand.y - .2 });
+// You just let something go: nothing can be picked up until the hand has moved away from there (or rested for a while).
+function resting() { const l = hand.let; if (!l) return false; const t = performance.now() - l.t; if (t > 3000 || t > 500 && hand.seen && Math.hypot((hand.x - l.x) * innerWidth / innerHeight, hand.y - l.y) > .2) hand.let = null; return !!hand.let; }
 export class Thing {
   constructor(o, name = o.name) { this.o = o; this.name = name; this.state = 'lying'; this.front = 0; this.blend = 1; this.kick = 0; this.lit = 0; }
   put(p, yaw = 0) { this.o.position.copy(p); this.o.rotation.set(0, yaw, 0); if (this.name === 'Pistol') { this.o.rotation.set(0, yaw, Math.PI / 2, 'YXZ'); this.o.position.y += .022; } if (this.name === 'Doll') { this.o.rotation.set(-Math.PI / 2, 0, yaw, 'YXZ'); this.o.rotation.set(-Math.PI / 2, yaw, 0, 'YXZ'); this.o.position.y += .05; } this.floor = p.y; this.home = { p: this.o.position.clone(), q: this.o.quaternion.clone() }; this.o.visible = true; this.state = 'lying'; tell(this.o, { held: 0, lit: 0 }); }
   middle() { return this.o.localToWorld(this.o.userData.mid.clone()); }
   // Is the hand over it, near enough to pick up?
-  near() { if (hand.pick && hand.pick !== this) return false; return this.gap() < 1; }
+  near() { if (resting() || hand.pick && hand.pick !== this) return false; return this.gap() < 1; }
   // 0 = the hand is right on it, 1 = just in reach.
   gap() { if (!hand.seen) return 9; const p = this.middle(), s = onScreen(p), d = p.distanceTo(view.camera.getWorldPosition(V())); return s.front && d < 1.35 ? Math.hypot((s.x - hand.x) * innerWidth / innerHeight, s.y - hand.y) / (.13 + .5 * this.o.userData.r / d) : 9; }
   step(now, dt, target) {
     const { o } = this, sit = SIT[this.name], cam = view.camera; let event = '';
     if (this.state === 'lying') {
       const near = this.near(); this.lit = ease(this.lit, near ? .8 + .2 * Math.sin(now / 160) : 0, dt, 10); tell(o, { lit: this.lit }); this.reach = near;
-      this.over = near && hand.grip > .5 ? (this.over || 0) + dt : 0; if (near && hand.new && (hand.grip > .56 && now - hand.openAt < 1300 || this.over > .45)) { this.over = 0; this.state = 'held'; this.blend = 0; this.from = { p: o.position.clone().applyMatrix4(cam.matrixWorldInverse), q: cam.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(o.quaternion) }; this.since = now; this.down = 0; tell(o, { held: 1, lit: 0 }); this.front = 0; event = 'grab'; }
+      if (near && hand.grip < .42) this.openOver = now; if (near && hand.new && hand.grip > .55 && now - (this.openOver || -1e9) < 1600) { this.state = 'held'; this.blend = 0; this.from = { p: o.position.clone().applyMatrix4(cam.matrixWorldInverse), q: cam.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(o.quaternion) }; this.since = now; this.down = 0; tell(o, { held: 1, lit: 0 }); this.front = 0; event = 'grab'; }
     }
     if (this.state === 'held') {
       if (!hand.seen) { if (now - hand.last > 900) o.visible = false; if (now - hand.last > 6000) { o.visible = true; this.fall(); event = 'lost'; } return event; } o.visible = true; // it leaves the picture with your hand and comes back with it
@@ -58,9 +60,9 @@ export class Thing {
       this.blend = Math.min(1, this.blend + dt / .22); const e = 1 - (1 - this.blend) ** 3; if (e < 1) { at.lerpVectors(this.from.p, at, e); q.slerpQuaternions(this.from.q, q, e); }
       if (!this.soft) this.soft = q.clone(); this.soft.slerp(q, 1 - Math.exp(-dt * 26)); o.quaternion.copy(cam.getWorldQuaternion(new THREE.Quaternion())).multiply(e < 1 ? q : this.soft); o.position.copy(at).applyMatrix4(cam.matrixWorld);
       // which part of your hand is in front of it: nothing on an open palm, the curled fingers in a fist, the whole hand from behind
-      const want = this.name === 'Pistol' && k > .5 ? 2 : k > .5 ? (palmUp.z > .05 ? 1 : 2) : (palmUp.z > -.1 ? 0 : 2); this.front = ease(this.front, want, dt, 16); tell(o, { front: this.front });
+      const want = this.name === 'Pistol' && k > .5 ? 2 : hand.back ? 2 : k > (this.front > .5 ? .4 : .6) ? 1 : 0; this.front = ease(this.front, want, dt, 30); tell(o, { front: this.front });
       const m = onScreen(this.middle()), fit = view.fit; handShadow((m.x - .5) * fit.x + .5, (.5 - m.y) * fit.y + .5, .05 / hand.far * .5, .42 * (k < .5 && palmUp.z > 0 ? 1 : .5));
-      const world = palmUp.clone().applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion())); this.down = hand.grip < .3 && (world.y < -.35 || palmUp.z < -.45) ? this.down + dt : 0; if (this.down > .35 && now - this.since > 700) { this.fall(); event = 'drop'; }
+      const world = palmUp.clone().applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion())); const gun = this.name === 'Pistol', open = hand.grip < (gun ? .2 : .38), low = this.o.position.y - this.floor < .1; if (hand.grip > .6) this.shut = now; this.down = open && (hand.back || world.y < -.1 || low && now - (this.shut || 0) < 900) ? this.down + dt * (gun || !hand.back ? .5 : 1) : 0; if (this.down > .16 && now - this.since > 500) { this.fall(); for (const t of this.others || [this]) t.openOver = 0; hand.let = { x: hand.x, y: hand.y, t: performance.now() }; event = 'drop'; }
     }
     if (this.state === 'falling') { this.v += 9.8 * dt; o.position.y -= this.v * dt; o.quaternion.slerp(this.home.q, 1 - Math.exp(-dt * 9)); if (o.position.y <= this.home.p.y) { o.position.y = this.home.p.y; o.quaternion.copy(this.home.q); this.state = 'lying'; event = 'land'; } }
     return event;

@@ -59,7 +59,7 @@ async function board() {
 async function grab() {
   clear(); S.step = 'grab'; const names = ['Photo', 'Key', 'Doll'], list = names.map((n, i) => { const t = things[n] ||= new Thing(view.props[n]); t.put(at((i - 1) * .16, i === 1 ? .02 : -.02), facing()); return t; }), used = new Set(); for (const t of list) t.others = list; let held = null;
   const intro = () => say('3. Pick something up', 'Put your open hand over it. When it glows, close your hand.'); intro(); const done = mark('Grabbing and turning');
-  S.tick = (dt, now) => { hand.pick = [...list].sort((a, b) => a.gap() - b.gap())[0]; for (const t of list) { if (held && t !== held) continue; const e = t.step(now, dt); if (e === 'grab') { held = t; used.add(t.name); snd.click?.(); say('Turn your hand', 'Open your palm and it lies on it. Close to hold it. Turn your open hand over to drop it.'); } if (e === 'drop' || e === 'lost') held = null; if (e === 'land') { snd.click?.(); if (used.size < 3) intro(); } } }; S.things = list;
+  S.tick = (dt, now) => { hand.pick = [...list].sort((a, b) => a.gap() - b.gap())[0]; for (const t of list) { if (held && t !== held) continue; const e = t.step(now, dt); if (e === 'grab') { held = t; used.add(t.name); snd.click?.(); say('You have it', 'Palm up and open: it rests on your hand. To drop it, turn your hand over and open your fingers.'); } if (e === 'drop' || e === 'lost') { held = null; say('Dropped', 'Take your hand away. Then put your open hand over anything and close it.'); } if (e === 'land') { snd.click?.(); } } }; S.things = list;
   return done;
 }
 // ---- 4: the pistol
