@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { V, view, under, settle } from '../lab/view.js';
 const Q = () => new THREE.Quaternion(), NONE = Q();
+export const TALL = 1.13; // she is taller than you, always the same
 export const G = { clips: {}, lead: {}, high: {}, stare: 0, tilt: 0, clip: '', ready: false };
 let glow, her, model, mixer, action, head, neck = [], morphs = [], blob, tv;
 export async function load() {
@@ -18,7 +19,7 @@ export const scream = v => { for (const [o, i] of morphs) o.morphTargetInfluence
 export const shown = () => !!her?.visible;
 export function hide() { if (!her) return; if (her.parent !== view.scene) view.scene.add(her); her.visible = blob.visible = false; G.face = false; G.stare = G.tilt = 0; scream(0); }
 // Stand her with her feet at p, turned to look towards `to`. ground: how high the floor is there, or null for no shadow.
-export function put(p, to, ground = null) { if (!her) return; if (her.parent !== view.scene) view.scene.add(her); const d = Math.atan2(to.x - p.x, to.z - p.z); her.position.copy(p); her.rotation.set(0, d, 0); her.scale.setScalar(1); her.visible = true; const crawl = /crawl|scuttle/.test(G.clip), l = G.lead[G.clip] * (crawl ? .5 : .6); blob.visible = ground != null; if (ground != null) { blob.position.set(p.x + Math.sin(d) * l, ground + .006, p.z + Math.cos(d) * l); blob.scale.set(crawl ? .9 : .75, crawl ? 1.5 : .75, 1); blob.rotation.z = d; } }
+export function put(p, to, ground = null) { if (!her) return; if (her.parent !== view.scene) view.scene.add(her); const d = Math.atan2(to.x - p.x, to.z - p.z); her.position.copy(p); her.rotation.set(0, d, 0); her.scale.setScalar(TALL); her.visible = true; const crawl = /crawl|scuttle/.test(G.clip), l = TALL * G.lead[G.clip] * (crawl ? .5 : .6); blob.visible = ground != null; if (ground != null) { blob.position.set(p.x + Math.sin(d) * l, ground + .006, p.z + Math.cos(d) * l); blob.scale.set(crawl ? .9 : .75, crawl ? 1.5 : .75, 1); blob.rotation.z = d; } }
 export const headAt = () => head.getWorldPosition(V());
 // Her eyes stay on you: the neck bends, then the head, as far as a neck can. Then the slow tilt.
 function look(eye) {
@@ -27,7 +28,7 @@ function look(eye) {
 }
 export function step(dt) { if (!G.ready) return; if (!her.visible) { glow.intensity = 0; return; } mixer.update(dt); if (G.face) { G.stare = 1; G.tilt = .12 * Math.sin(performance.now() / 90); look(view.camera.getWorldPosition(V())); } else if (G.stare || G.tilt) look(G.eye || view.camera.getWorldPosition(V())); const h = headAt(), e = (G.eye || view.camera.getWorldPosition(V())).clone().sub(h).normalize(); glow.position.copy(h).addScaledVector(e, .38); glow.position.y -= .2; glow.intensity = G.face ? 0 : .55; }
 // In your face: fixed to the phone, so there is no looking away.
-export function face(t) { if (!G.ready) return; if (her.parent !== view.camera) { view.camera.add(her); play('scream', { fade: 0, from: .25 }); G.face = true; G.stare = 1; blob.visible = false; her.visible = true; her.position.set(0, 0, 0); her.rotation.set(0, 0, 0); look(view.camera.getWorldPosition(V())); } her.visible = true; her.rotation.set(0, 0, 0); her.position.set(0, 0, 0); her.updateMatrixWorld(true); const h = view.camera.worldToLocal(headAt()), d = .62 - .27 * Math.min(1, t / .12), j = .012; her.position.set(-h.x + (Math.random() - .5) * j, -h.y - .075 + (Math.random() - .5) * j, -h.z - d); scream(Math.min(1, t / .08)); }
+export function face(t) { if (!G.ready) return; if (her.parent !== view.camera) { view.camera.add(her); her.scale.setScalar(1); play('scream', { fade: 0, from: .25 }); G.face = true; G.stare = 1; blob.visible = false; her.visible = true; her.position.set(0, 0, 0); her.rotation.set(0, 0, 0); look(view.camera.getWorldPosition(V())); } her.visible = true; her.rotation.set(0, 0, 0); her.position.set(0, 0, 0); her.updateMatrixWorld(true); const h = view.camera.worldToLocal(headAt()), d = .62 - .27 * Math.min(1, t / .12), j = .012; her.position.set(-h.x + (Math.random() - .5) * j, -h.y - .075 + (Math.random() - .5) * j, -h.z - d); scream(Math.min(1, t / .08)); }
 
 // ---- her on the television: a real picture of her, drawn into a bad signal
 export function television(w, h) {
@@ -38,7 +39,7 @@ void main() { if (abs(v.y - .5) > .5 * min(1., uOn * 3.) || abs(v.x - .5) > .5 *
   float row = floor(v.y * 120.), tear = step(.93, r(vec2(row * .11, 1.))) * (r(vec2(row, 2.)) - .5) * .12, wave = .006 * sin(v.y * 34. + uTime * 9.); vec2 p = v + vec2(tear + wave, 0.); float n = r(floor(v * vec2(230., 130.)));
   vec3 a = vec3(texture2D(uPic, p + vec2(.008, 0.)).r, texture2D(uPic, p).g, texture2D(uPic, p - vec2(.008, 0.)).b); a = pow(max(a, 0.), vec3(.72)) * 1.25; a = mix(vec3(dot(a, vec3(.3, .59, .11))), a, .45) * vec3(.88, 1., 1.1);
   float bar = smoothstep(.09, 0., abs(fract(v.y + uTime * .23) - .5)); vec3 c = mix(vec3(n * .62), a * 1.15 + n * .13, uFace) + bar * .10; c *= .74 + .26 * sin(v.y * 800.); c *= 1. - .75 * pow(length(v - .5) * 1.25, 3.); gl_FragColor = vec4(c, 1.); }` })); m.position.set(w / 2, h / 2, .012); m.renderOrder = 5; const g = new THREE.Group(); g.add(m); let t0 = 0;
-  g.tick = (dt, on, facing, tilt, near = .62) => { t0 += dt; u.uTime.value = t0 % 40; u.uOn.value = on; u.uFace.value = facing; if (!facing || !G.ready) return; const back = her.visible, par = her.parent; if (par !== tv.s) tv.s.add(her); her.visible = true; her.position.set(0, 0, 0); her.rotation.set(0, 0, 0); mixer.update(dt); G.stare = 1; G.tilt = 0; her.updateMatrixWorld(true); const h0 = headAt(); tv.c.aspect = w / h; tv.c.position.set(h0.x, h0.y + .05, h0.z + near + .1); tv.c.rotation.set(0, 0, 0); tv.c.updateProjectionMatrix(); tv.c.updateMatrixWorld(true); G.tilt = tilt; look(tv.c.position); G.tilt = 0; G.stare = 0;
+  g.tick = (dt, on, facing, tilt, near = .62) => { if (facing) her?.scale.setScalar(1); t0 += dt; u.uTime.value = t0 % 40; u.uOn.value = on; u.uFace.value = facing; if (!facing || !G.ready) return; const back = her.visible, par = her.parent; if (par !== tv.s) tv.s.add(her); her.visible = true; her.position.set(0, 0, 0); her.rotation.set(0, 0, 0); mixer.update(dt); G.stare = 1; G.tilt = 0; her.updateMatrixWorld(true); const h0 = headAt(); tv.c.aspect = w / h; tv.c.position.set(h0.x, h0.y + .05, h0.z + near + .1); tv.c.rotation.set(0, 0, 0); tv.c.updateProjectionMatrix(); tv.c.updateMatrixWorld(true); G.tilt = tilt; look(tv.c.position); G.tilt = 0; G.stare = 0;
     const R = view.renderer; R.resetState(); const e = R.toneMappingExposure; R.toneMappingExposure = 1.1; R.setRenderTarget(tv.t); R.clear(true, true, true); R.render(tv.s, tv.c); R.setRenderTarget(null); R.toneMappingExposure = e; R.resetState(); view.scene.add(her); her.visible = back; };
   g.end = () => { g.removeFromParent(); m.geometry.dispose(); m.material.dispose(); }; return g;
 }
