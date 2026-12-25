@@ -18,18 +18,22 @@ vec4 hand(vec2 v) { return texture2D(uHand, vec2(v.x, 1. - v.y)); }
 let renderer, scene, camera, back, handTex, torch, glow, flames = [], env;
 const swap = { Board: 0 };
 
+function start(canvas, gl) { renderer = new THREE.WebGLRenderer(gl ? { canvas, context: gl, antialias: true } : { canvas, antialias: true, powerPreference: 'high-performance' }); renderer.autoClear = false; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; view.renderer = renderer; }
+// The phone can throw the whole picture away when its memory runs short. Everything is drawn anew on a fresh canvas; nothing in the room moves.
+function again(canvas, gl) { const o = renderer; start(canvas, gl); try { o.dispose(); } catch { /* it is gone already */ } wide = 0; wrap = null; sky(); torch.shadow.map = null; handTex.needsUpdate = true; for (const s of Object.values(stores)) s.t.needsUpdate = true; size(); return { camera, render }; }
+function sky() { const p = new THREE.PMREMGenerator(renderer); env = p.fromScene(new RoomEnvironment(), .04).texture; p.dispose(); scene.environment = env; }
 export function setup(canvas, gl) {
-  renderer = new THREE.WebGLRenderer(gl ? { canvas, context: gl, antialias: true } : { canvas, antialias: true, powerPreference: 'high-performance' }); renderer.autoClear = false; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(65, 1, .03, 30); scene.add(camera); Object.assign(view, { scene, camera, renderer });
-  env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture; scene.environment = env; scene.environmentIntensity = .28;
+  if (scene) return again(canvas, gl); start(canvas, gl);
+  scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(65, 1, .03, 30); scene.add(camera); Object.assign(view, { scene, camera });
+  sky(); scene.environmentIntensity = .28;
   torch = new THREE.SpotLight(0xfff1dc, 2.6, 9, .75, .9, 1.25); torch.position.set(.035, .06, .02); torch.target.position.set(0, 0, -3); torch.castShadow = true; torch.shadow.mapSize.set(1024, 1024); torch.shadow.camera.near = .1; torch.shadow.camera.far = 5; torch.shadow.bias = -.001; torch.shadow.normalBias = .01; torch.shadow.radius = 5; camera.add(torch, torch.target);
   glow = new THREE.PointLight(0xffbd80, 0, 2.5, 1.8); scene.add(glow); view.flash = new THREE.PointLight(0xffc27a, 0, 6, 1.5); camera.add(view.flash);
   handTex = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); U.uHand.value = handTex;
   back = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: U, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'void main() { gl_Position = vec4(position.xy, 1., 1.); }', fragmentShader: HEAD + `void main() { vec2 v = seen(); gl_FragColor = vec4(roomHere(v), 1.); }` })); back.frustumCulled = false; back.renderOrder = -100; scene.add(back);
-  size(); addEventListener('resize', size); return { camera, render };
+  size(); addEventListener('resize', () => size()); return { camera, render };
 }
 let wide = 0;
-function size() { const w = innerWidth, h = innerHeight; if (renderer.domElement.dataset.walk && wide === w) return; wide = w; /* the walking engine measured this size: Safari's bars sliding must not change it */ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(w, h, false); }
+function size() { const w = innerWidth, h = innerHeight; if (renderer.domElement.dataset.walk && wide === w) return; wide = w; /* the walking engine measured this size: Safari's bars sliding must not change it */ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, view.sharp || 2)); renderer.setSize(w, h, false); }
 
 // Every thing we draw asks, for each dot on the screen: is my player's real hand in front of me here? If so it shows the camera picture instead.
 export function under(m, name) {
@@ -44,7 +48,13 @@ export function under(m, name) {
   m.customProgramCacheKey = () => 'under' + clear + name + m.name; m.needsUpdate = true;
 }
 // Sends every picture of a model to the graphics chip one by one and lets go of the browser's own copy: an iPhone closes a page that keeps both.
-export async function settle(root) { const all = new Set(); root.traverse(o => { for (const m of [].concat(o.material || [])) for (const k in m) if (m[k]?.isTexture) all.add(m[k]); }); for (const t of all) { if (!t.image?.close) continue; renderer.resetState(); renderer.initTexture(t); renderer.resetState(); t.image.close(); await new Promise(r => setTimeout(r, 30)); } }
+const let_go = []; // which picture came from which file, so it can be fetched again
+export async function settle(root, file) { const all = new Set(); root.traverse(o => { for (const m of [].concat(o.material || [])) for (const k in m) if (m[k]?.isTexture) all.add(m[k]); }); for (const t of all) { if (!t.image?.close) continue; send(t); if (file) let_go.push({ t, file }); await new Promise(r => setTimeout(r, 30)); } for (const t of all) t.image?.close?.(); }
+const send = t => { renderer.resetState(); renderer.initTexture(t); renderer.resetState(); };
+export async function refill() {
+  for (const file of new Set(let_go.map(e => e.file))) { const d = await (await fetch(file)).arrayBuffer(), n = new DataView(d).getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(d, 20, n))), mine = let_go.filter(e => e.file === file);
+    for (const im of j.images) { const ts = mine.filter(e => e.t.name === im.name).map(e => e.t); if (!ts.length) continue; const v = j.bufferViews[im.bufferView], p = await createImageBitmap(new Blob([new Uint8Array(d, 28 + n + (v.byteOffset || 0), v.byteLength)], { type: im.mimeType }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); for (const t of ts) { t.image = p; t.needsUpdate = true; } for (const t of ts) send(t); p.close(); await new Promise(r => setTimeout(r, 0)); } }
+}
 export async function load(file = '../room/props.glb') {
   const g = (await new GLTFLoader().loadAsync(file)).scene, blob = document.createElement('canvas'); blob.width = blob.height = 128; const x = blob.getContext('2d'), gr = x.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.8)'); gr.addColorStop(.45, 'rgba(0,0,0,.42)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); const dark = new THREE.CanvasTexture(blob);
   const fire = new THREE.TextureLoader().load('../room/flame.png'); fire.colorSpace = THREE.SRGBColorSpace; view.fire = fire;
@@ -81,6 +91,6 @@ export function onScreen(p) { const v = p.clone().project(camera); return { x: (
 export function ray(x, y) { const v = V(x * 2 - 1, 1 - y * 2, .5).unproject(camera), o = camera.getWorldPosition(V()); return { o, d: v.sub(o).normalize() }; }
 export function onPlane(x, y, h) { const { o, d } = ray(x, y); if (d.y > -.05) return null; const t = (h - o.y) / d.y; return t > 0 && t < 6 ? o.addScaledVector(d, t) : null; }
 export function candle(p) { glow.intensity = p ? .28 + Math.sin(performance.now() / 90) * .03 + Math.sin(performance.now() / 37) * .02 : 0; if (p) glow.position.copy(p).add(V(0, .16, 0)); for (const f of flames) { const t = performance.now() / 1000 + f.id; f.scale.set(.042 + Math.sin(t * 13) * .002, .062 + Math.sin(t * 9) * .005, 1); } }
-export function render() { renderer.resetState(); renderer.clear(true, true, true); renderer.render(scene, camera); renderer.resetState(); }
+export function render() { if (view.hold) return; /* pictures are still being fetched again */ renderer.resetState(); renderer.clear(true, true, true); renderer.render(scene, camera); renderer.resetState(); }
 // How dark the room is shown (0 as it is, 1 night) and how strong the torch is.
 export function night(k, beam = 1, lamp = 1) { U.uNight.value = k; U.uBeam.value = beam; torch.intensity = k > .5 ? 7.5 * beam * lamp : 2.6; torch.angle = k > .5 ? .5 : .75; scene.environmentIntensity = k > .5 ? .025 + .03 * beam : .28; if (k > .5) renderer.toneMappingExposure = .95; }

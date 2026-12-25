@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import * as Eye from '../lab/eye.js';
 import * as View from '../lab/view.js';
+import * as Hand from '../lab/hand.js';
 import * as sounds from '../house/sound.js';
 import * as P from './pose.js';
 import { turnOf, Room } from './keep.js';
@@ -37,7 +38,7 @@ function questions() {
 }
 
 // ---- downloads: what marking needs first; the hands and the ghost come quietly while you mark
-const X = 'https://cdn.jsdelivr.net/npm/@8thwall/engine-binary@1.0.0/dist/', MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', FIRST = [[X + 'xr.js', 1036695], [X + 'xr-slam.js', 5538007]], LATER = [[MP + 'vision_bundle.mjs', 137735], [MP + 'wasm/vision_wasm_internal.js', 204284], [MP + 'wasm/vision_wasm_internal.wasm', 9574032], ['https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', 7819105], ['https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite', 249537], ['./props.glb', 1281956], ['./ghost.glb', 9323276]];
+const X = 'https://cdn.jsdelivr.net/npm/@8thwall/engine-binary@1.0.0/dist/', MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', FIRST = [[X + 'xr.js', 1036695], [X + 'xr-slam.js', 5538007]], LATER = [[MP + 'vision_bundle.mjs', 137735], [MP + 'wasm/vision_wasm_internal.js', 204284], [MP + 'wasm/vision_wasm_internal.wasm', 9574032], ['https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', 7819105], ['https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite', 249537], ['./props.glb', 1256620], ['./ghost.glb', 8991352]];
 export const down = { got: 0, all: FIRST.reduce((s, f) => s + f[1], 0), first: null, later: null };
 async function pull([url], count) { for (let i = 0; i < 3; i++) { let n = 0; try { const r = await fetch(url), b = r.body.getReader(); if (!r.ok) throw 0; for (;;) { const { done, value } = await b.read(); if (done) return true; n += value.length; if (count) down.got += value.length; } } catch { if (count) down.got -= n; await sleep(1 + i); } } return false; }
 function fetching() { down.first ||= Promise.all(FIRST.map(f => pull(f, true))); }
@@ -48,10 +49,23 @@ function loading() {
   (async () => { while (on) { const real = Math.min(1, down.got / down.all) * .82 + (S.opened ? .18 : 0); shown += (real - shown) * .35; bar.firstChild.style.transform = `scaleX(${shown})`; bar.setAttribute('aria-valuenow', Math.round(shown * 100)); $('line').textContent = down.got < down.all ? LINES[((performance.now() - t0) / 2600 | 0) % LINES.length] : S.opened ? LINES[0] : 'Tap Allow when it asks for the camera.'; await sleep(.12); } })(); return () => { on = false; };
 }
 export async function begin(fake) {
-  const stop = loading(); fetching(); const kit = { setup: (c, gl) => { if (gl) c.dataset.walk = 1; return View.setup(c, gl); }, frame }; await S.moving;
+  const stop = loading(); fetching(); const kit = { setup: (c, gl) => { if (gl) c.dataset.walk = 1; return View.setup(c, gl); }, frame, lost: () => revive(kit) }; view.sharp = 1.5; await S.moving;
   if (!fake && !/[?&]turn/.test(location.search)) { try { await down.first; const slow = sleep(60).then(() => { throw new Error('slow'); }); await Promise.race([Eye.fetchEngine(), slow]); await Eye.walk($('world'), kit); } catch (e) { eye.why = Eye.words(e); eye.mode = ''; const c = $('world').cloneNode(); delete c.dataset.walk; $('world').replaceWith(c); } }
-  if (!eye.mode) { try { await Eye.turn($('world'), { ...kit, source: fake }); } catch (e) { stop(); $('page').innerHTML = '<div class="on carved" id="load"><h2>The camera is off</h2><p>Tap Allow when your phone asks.</p></div><div class="go"><button type="button">Try again</button></div>'; $('page').querySelector('button').onclick = () => location.reload(); throw e; } }
+  if (!eye.mode) { try { kit.source = fake; kit.turned = true; await Eye.turn($('world'), kit); } catch (e) { stop(); $('page').innerHTML = '<div class="on carved" id="load"><h2>The camera is off</h2><p>Tap Allow when your phone asks.</p></div><div class="go"><button type="button">Try again</button></div>'; $('page').querySelector('button').onclick = () => location.reload(); throw e; } }
   S.opened = true; if (!fake) await sleep(.5); stop(); threads = new Threads(view.scene); $('board').classList.add('gone'); setTimeout(() => { $('board').hidden = true; }, 700); $('ui').hidden = false; if (!fake) later(); run().catch(e => { S.err = String(e?.stack || e); throw e; });
+}
+
+// An iPhone that runs short of memory throws the whole picture away and hands back an empty one: the camera goes black and stays black. So everything is opened again on a fresh canvas, and the night goes on where it was.
+let reviving = null;
+export function revive(kit) {
+  return reviving ||= (async () => {
+    const t0 = performance.now(); S.lost = (S.lost || 0) + 1; Game.g.log.push('picture lost'); $('dark').hidden = false; view.hold = true; view.sharp = S.lost > 1 ? 1 : 1.25; S.catch = null;
+    try {
+      const open = kit.turned ? Eye.turn : Eye.walk; let tries = 0, c;
+      do { if (++tries > 3) throw new Error('lost again'); c = $('world').cloneNode(); delete c.dataset.walk; await Eye.end(); $('world').replaceWith(c); await Promise.race([open(c, kit), sleep(25).then(() => { throw new Error('slow'); })]); await View.refill(); } while (view.renderer.getContext().isContextLost()); view.hold = false; if (Hand.lost()) await Hand.again(); Game.g.log.push(`picture back in ${Math.round(performance.now() - t0)}ms`);
+    } catch (e) { S.err = String(e?.stack || e); $('dark').innerHTML = '<h2>The dark took your light</h2><button type="button">Light it again</button>'; $('dark').querySelector('button').onclick = () => location.reload(); return; }
+    $('dark').hidden = true; reviving = null;
+  })();
 }
 
 // ---- each camera picture
@@ -68,7 +82,7 @@ function frame({ image, texture, map, now }) {
   View.picture({ map, texture }, eye.w || image?.width || 1, eye.h || image?.height || 1); { const tall = image ? image.width / image.height : .75, ty = P5[5] / P5[0] < tall ? 1 / P5[5] : 1 / P5[0] / tall; S.tan = [ty * tall, ty]; }
   eye.raw = { p: cam.position.toArray(), q: cam.quaternion.toArray() }; const q = room.step(eye.raw, eye.tracking, now); cam.position.set(0, 0, 0); cam.quaternion.fromArray(q); cam.updateMatrixWorld(true); // the phone is always the middle; things are placed around it
   const d = V(0, 0, -1).applyQuaternion(cam.quaternion); S.yaw = Math.atan2(d.x, -d.z) * 57.3; try { snd.turn(S.yaw); } catch { /* no sound yet */ }
-  if (!threads) return; if (image) S.catch?.(image, q, now);
+  if (!threads || !$('dark').hidden) return; if (image) S.catch?.(image, q, now);
   if (image && !busy && now > nextLook && room.things.length && $('photo').hidden) { nextLook = now + 90; busy = true; const wanted = t => !!S.game && !!room.want?.includes(t.id), seen = t => { const g = room.at(t), p = P.see(q, S.tan, P.put(g, t.top, t.w / 2, t.h / 2)); return (room.sure(t) ? 0 : 2) + (p[2] > 0 ? Math.hypot(p[0] - .5, p[1] - .5) : 3) + (t.asked || 0) * -.4 - (wanted(t) ? 4 : 0); }, list = [...room.things].sort((a, b) => seen(a) - seen(b)); list.forEach((t, i) => { t.asked = i < 3 ? 0 : (t.asked || 0) + 1; }); /* the tracker can lose its sense of direction: a bed that stays unfound is also looked for turned the other ways */ const lost = list.slice(0, 3).some(t => t.top && (t.miss || 0) > 8), twist = !lost ? (turnTry = 0) : room.things.some(t => t.top && wanted(t)) || !S.game || ++idle % 3 === 0 ? turnOf(turnTry++) : 0, ask = twist ? list.filter(t => t.top) : list.slice(0, 3); work({ do: 'look', image: copy(image), q, tan: S.tan, twist, stamp: room.stamp(now), list: ask.map(t => ({ id: t.id, a: room.at(t).a, guess: room.sure(t) > .15 ? (o => ({ a: o.a, t: o.t.map(v => v / (t.unit || 1)) }))(room.at(t)) : null, tight: room.sure(t) > .4 && !(room.me && room.me.jump !== room.jump) && (t.miss || 0) < 2 })) }); }
   if (now > mapAt && !mapping && room.keys.length && room.keys.at(-1).now !== mapKeys) { mapAt = now + (S.game ? 6000 : 3000); chart(); }
   threads.begin(cam); for (const t of room.things) { const o = room.draw(t, dt, now); t.r = { x: o.t[0], y: o.t[1], z: o.t[2], u: [Math.cos(o.a), Math.sin(o.a)], w: t.w, h: t.h, deep: 0 }; } if (S.game) { threads.end(); Game.frame(image, dt, now); return; } S.tick?.(dt, now); threads.end();
@@ -168,5 +182,5 @@ async function run() {
 async function run2() {
   for (;;) { S.step = 'end'; const bath = S.things.some(t => /bathdoor|glass/.test(t.id) && !t.skip); say('Your room is ready', 'Keep a light on so she can find you. The screen makes it night. Clear the floor around the bed.'); S.tick = (dt, now) => { for (const t of room.things) if (live(t)) trace(t, true); }; const list = bath ? ['Room and bathroom', 'Only the room', 'Fix a mark'] : ['Start', 'Fix a mark'], i = await ask(list); if (list[i] === 'Fix a mark') { S.tick = null; say('What is off?', ''); const n = await ask(S.things.map(t => t.name)); await one(S.things[n]); keep(); continue; } S.tick = null; await Game.play({ S, room, snd, say, ask, look, mapOf, leaf: look, bath: bath && i === 0, inPicture }); }
 }
-window.lab = { Game, S, eye, view, View, Eye, room, things: {}, hand: { seen: false, ms: 0, cutMs: 0, grip: 0 }, P, begin, down };
+window.lab = { revive, Game, S, eye, view, View, Eye, room, things: {}, hand: { seen: false, ms: 0, cutMs: 0, grip: 0 }, P, begin, down };
 title();

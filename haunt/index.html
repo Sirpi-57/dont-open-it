@@ -67,6 +67,7 @@ legend{padding:0;font-size:clamp(22px,6.3vw,28px);line-height:1;margin-bottom:4p
 #photo .a{fill:none;stroke:rgba(20,2,1,.85);stroke-width:6;stroke-linejoin:round}#photo .b{fill:rgba(195,40,28,.13);stroke:#e0301f;stroke-width:2.6;stroke-linejoin:round}
 #photo circle{fill:#c3281c;stroke:var(--bone);stroke-width:2.5}#photo circle.held{fill:var(--flame)}
 #photo #lens{border-radius:50%;box-shadow:0 0 0 3px #0d0705,0 0 0 5px var(--bone),0 6px 18px #000;display:none;pointer-events:none}
+#dark{background:#000;z-index:40;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center}#dark[hidden]{display:none}
 #flash{background:#fff;opacity:0;pointer-events:none}#flash.go2{animation:flash .28s ease-out}@keyframes flash{0%{opacity:.75}100%{opacity:0}}
 #ui{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));max-width:520px;margin:0 auto;padding:14px 14px 12px;display:flex;flex-direction:column;gap:8px;border-radius:5px;background:linear-gradient(rgba(10,5,3,.28),rgba(10,5,3,.5)),url(plank.webp) center/cover;box-shadow:0 0 0 2px #0d0705,0 6px 22px rgba(0,0,0,.75)}
 #head{font-size:clamp(28px,8.4vw,36px);line-height:.95;padding-right:35%}#text{margin:0;text-shadow:0 1px 3px #000}#text:empty,#head:empty{display:none}
@@ -84,7 +85,7 @@ legend{padding:0;font-size:clamp(22px,6.3vw,28px);line-height:1;margin-bottom:4p
 <canvas id="world" class="full"></canvas><div id="shade" class="full"></div>
 <svg id="guide" class="full" hidden aria-hidden="true"><path class="a"/><path class="b"/></svg>
 <div id="photo" class="full" hidden><canvas id="still"></canvas><svg aria-hidden="true"><path class="a"/><path class="b"/><circle r="9"/><circle r="9"/><circle r="9"/><circle r="9"/></svg><canvas id="lens" width="240" height="240" style="width:120px;height:120px"></canvas></div>
-<div id="flash" class="full"></div>
+<div id="flash" class="full"></div><div id="dark" class="full" role="status" hidden><h2>Your light went out</h2><p>Wait.</p></div>
 <div id="ui" hidden><div id="pips" aria-hidden="true"></div><h2 id="head"></h2><p id="text" aria-live="polite"></p><div id="row"></div></div>
 <main id="board" class="full"><div id="frame">
   <i class="glow" style="left:7%;top:86%"></i><i class="glow" style="left:93%;top:86%"></i>

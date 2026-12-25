@@ -2,27 +2,34 @@
 // Google MediaPipe finds 21 points; the cut-out is made here from the same picture. Nothing leaves the phone.
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], len = a => Math.hypot(...a), unit = a => { const l = len(a) || 1; return a.map(v => v / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-let finder, second, lastTime = 0, spot = null, spotAt = -1e9, way = 0, idle = 0;
+let finder, glass, sureOf, zoom = null, lastTime = 0, spot = null, spotAt = -1e9, way = 0, idle = 0;
 
 export async function load(sure = [.35, .4, .4]) {
   const { FilesetResolver, HandLandmarker } = await import(MP + 'vision_bundle.mjs'), files = await FilesetResolver.forVisionTasks(MP + 'wasm');
-  const make = (delegate, runningMode = 'VIDEO') => HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode, numHands: 1, minHandDetectionConfidence: sure[0], minHandPresenceConfidence: sure[1], minTrackingConfidence: sure[2] });
+  zoom = null; sureOf = sure; try { finder?.close(); } catch { /* it died with its picture */ } finder = null; glass = document.createElement('canvas'); const make = (delegate, runningMode = 'VIDEO') => HandLandmarker.createFromOptions(files, { canvas: glass, baseOptions: { modelAssetPath: MODEL, delegate }, runningMode, numHands: 1, minHandDetectionConfidence: sure[0], minHandPresenceConfidence: sure[1], minTrackingConfidence: sure[2] });
   try { finder = await make('GPU'); } catch { finder = await make('CPU'); }
-  try { second = await make('GPU', 'IMAGE'); second.detect(new ImageData(new Uint8ClampedArray(256 * 256 * 4).fill(40), 256, 256)); } catch { second = null; }
   try { finder.detectForVideo(new ImageData(new Uint8ClampedArray(288 * 512 * 4).fill(40), 288, 512), lastTime = performance.now()); } catch { /* only warms it up */ }
 }
+// One finder does both looks (each costs an iPhone about 100 MB): while a closer look has the hand, the same closer window is kept, so the finder can go on following it there.
+export const lost = () => !!finder && !!glass?.getContext('webgl2')?.isContextLost(), again = () => load(sureOf); // the phone can throw its memory away
+const ask = im => finder.detectForVideo(im, lastTime += 1);
 export function find(image, now, easy) { // easy: the arm is already being followed, so the slow closer looks can be rare
-  if (!finder) return null; lastTime = Math.max(lastTime + 1, now); let r = finder.detectForVideo(image, lastTime); find.again = false;
-  if (!r.landmarks[0] && second && (!easy || ++idle % 5 === 0) && (now - spotAt < 1500 || ++idle % 4 === 0)) r = lookCloser(image, now) || r; if (r.landmarks[0]) { const p = r.landmarks[0][9]; spot = [p.x, p.y]; spotAt = now; }
+  if (!finder) return null; lastTime = Math.max(lastTime, now); find.again = false; let r = null;
+  if (zoom) { r = closer(image, zoom); const p = r?.landmarks[0]; if (!p) zoom = null; else { const xs = p.map(q => (q.x * image.width - zoom[0]) / zoom[2]), ys = p.map(q => (q.y * image.height - zoom[1]) / zoom[3]); if (Math.min(...xs, ...ys) < .03 || Math.max(...xs, ...ys) > .97) zoom = null; } }
+  if (!r) r = ask(image);
+  if (!r.landmarks[0] && (!easy || ++idle % 5 === 0) && (now - spotAt < 1500 || ++idle % 4 === 0)) r = lookCloser(image, now) || r; if (r.landmarks[0]) { const p = r.landmarks[0][9]; spot = [p.x, p.y]; spotAt = now; }
   return r.landmarks[0] ? { lm: r.landmarks[0], wl: r.worldLandmarks[0], left: r.handedness[0][0].categoryName === 'Left', sure: r.handedness[0][0].score } : null;
 }
 
 // A dark closed fist seen from behind is easy to miss in the whole picture. A brighter, closer look finds it; each look finds different ones, so they take turns.
 const WAYS = ['near', 'mid', 'low', 'near', 'all'], light = new Uint8ClampedArray(256).map((_, i) => 255 * (i / 255) ** .68); let piece = null;
-function lookCloser({ data, width: W, height: H }, now) {
+function lookCloser(image, now) { const { width: W, height: H } = image;
   const fresh = spot && now - spotAt < 2500, n = WAYS[way % WAYS.length], s = Math.min(W, H); let x0 = 0, y0 = Math.round(H * .2), w = W, h = Math.min(H - y0, s); if (n === 'near' && fresh) { w = h = Math.round(s * .72); x0 = Math.round(clamp(spot[0] * W - w / 2, 0, W - w)); y0 = Math.round(clamp(spot[1] * H - h / 2, 0, H - h)); } else if (n === 'near' || n === 'low') { w = h = Math.round(s * .72); x0 = Math.round((W - w) * .2); y0 = Math.round((H - h) * .62); } else if (n === 'all') { y0 = 0; h = H; }
-    if (!piece || piece.width !== w || piece.height !== h) piece = new ImageData(w, h); const o = piece.data; for (let y = 0; y < h; y++) for (let x = 0, a = ((y + y0) * W + x0) * 4, b = y * w * 4; x < w; x++, a += 4, b += 4) { o[b] = light[data[a]]; o[b + 1] = light[data[a + 1]]; o[b + 2] = light[data[a + 2]]; o[b + 3] = 255; }
-    const r = second.detect(piece), l = r.landmarks[0]; if (l) { find.again = true; const kx = w / W, ky = h / H; return { landmarks: [l.map(p => ({ x: x0 / W + p.x * kx, y: y0 / H + p.y * ky, z: p.z * kx }))], worldLandmarks: r.worldLandmarks, handedness: r.handedness }; } way++; return null;
+  const r = closer(image, [x0, y0, w, h]); if (r) { zoom = [x0, y0, w, h]; return r; } way++; return null;
+}
+function closer({ data, width: W, height: H }, [x0, y0, w, h]) {
+  if (!piece || piece.width !== w || piece.height !== h) piece = new ImageData(w, h); const o = piece.data; for (let y = 0; y < h; y++) for (let x = 0, a = ((y + y0) * W + x0) * 4, b = y * w * 4; x < w; x++, a += 4, b += 4) { o[b] = light[data[a]]; o[b + 1] = light[data[a + 1]]; o[b + 2] = light[data[a + 2]]; o[b + 3] = 255; }
+  const r = ask(piece), l = r.landmarks[0]; if (!l) return null; find.again = true; const kx = w / W, ky = h / H; return { landmarks: [l.map(p => ({ x: x0 / W + p.x * kx, y: y0 / H + p.y * ky, z: p.z * kx }))], worldLandmarks: r.worldLandmarks, handedness: r.handedness };
 }
 
 // ---- where the hand is. lm: places in the picture 0..1. wl: metres around the hand's middle. t: tangents of half the picture.

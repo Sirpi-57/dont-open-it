@@ -17,7 +17,7 @@ export class Room {
   at(t, path = this.path) { if (this.own(t) < .8 && this.via(t) > .02) return this.mapped(t, path); const m = less(path, t.path); return { a: t.a, t: t.t.map((v, i) => v - m[i] * (t.k || this.k)) }; }
   own(t) { return t.loose || t.jump !== this.jump ? 0 : Math.max(0, Math.min(1, 1.35 - (this.gone - t.gone) * .55)); } // from having been seen itself
   via(t) { return this.map?.[t.id] && this.me ? this.here() * (this.group[t.id] === this.group[this.me.by] ? 1 : .12) : 0; } // from the map, because it is known where you are
-  here() { const m = this.me; return m ? Math.max(0, Math.min(1, 1.25 - (this.gone - m.gone) * .28 - (this.jump - m.jump) * .35)) : 0; }
+  here() { const m = this.me; return m ? Math.max(0, Math.min(1, 1.25 - (this.gone - m.gone) * .14 - (this.jump - m.jump) * .35)) : 0; }
   sure(t) { return Math.max(this.own(t), this.via(t), t.loose && !this.map && t.jump === this.jump ? Math.max(0, 1.35 - (this.gone - t.gone) * .55) : 0); }
   shown(t) { return Math.max(this.own(t), this.via(t)); }
   // ---- the map: where you are in the room, and so where everything else is
