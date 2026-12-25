@@ -4,6 +4,7 @@ import * as View from '../lab/view.js';
 import * as Hand from '../lab/hand.js';
 import { hand, look as lookHand, Thing, AIM, aimSpot } from '../lab/hold.js';
 import * as Her from './ghost.js';
+import * as Outline from './outline.js';
 import { cracks } from './paint.js';
 const { V, view } = View, { G } = Her, $ = id => document.getElementById(id), R = (a, b) => a + Math.random() * (b - a), ease = k => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
 const VOICES = ['kill', 'see', 'mine', 'closer', 'behind', 'open', 'bed', 'look', 'leave'];
@@ -13,7 +14,7 @@ export const g = { beat: '', beam: 1, night: 0, lives: 2, shots: 0, hits: 0, log
 let C, S, room, snd, bed, clock = 0, tick = null, arrow = null, letters, loads, anchors = {}, extra = [], ears = new Set(), leafFor = null, dips = [], heart = 0, heartAt = 0, ambient = 0, gun, props = {}, target = null, dot, smoke;
 
 // ---- what the game needs, made ready while you are still looking at your marks
-export function ready(sound) { return loads ||= (async () => { if (!g.noHands) { await Hand.load(); g.hands = true; } await View.load('./props.glb'); for (const o of Object.values(view.props)) await View.settle(o); await Her.load(); [letters] = await Promise.all([fetch('../room/letters.json').then(r => r.json()), sound.voice?.(VOICES)]); })(); }
+export function ready(sound) { return loads ||= (async () => { if (!g.noHands) { await Hand.load(); g.hands = true; } await View.load('./props.glb'); for (const o of Object.values(view.props)) await View.settle(o); await Her.load(); await Outline.load(); [letters] = await Promise.all([fetch('../room/letters.json').then(r => r.json()), sound.voice?.(VOICES)]); })(); }
 
 // ---- time. Everything waits on the game's own frames, so nothing runs on while the page is hidden.
 const waits = new Set(), until = (test, limit = Infinity) => new Promise(ok => { const w = { test, end: clock + limit, ok }; waits.add(w); }), wait = s => until(() => false, s);
@@ -47,10 +48,13 @@ function beam() { let k = g.beam * (.97 + .03 * Math.sin(clock * 7.3) * Math.sin
 
 // ---- every camera picture
 export function frame(image, dt, now) {
-  clock += dt; place(); View.night(g.night, beam(), g.lamp); if (g.hands && image) lookHand(image, now); g.fake?.(dt, now); for (const e of ears) { if (clock > e.end) { ears.delete(e); try { e.s.end(); } catch { /* quiet */ } } else aimEar(e); }
+  clock += dt; place(); View.night(g.night, beam(), g.lamp); if (glassOn) outline(image, now); else if (g.hands && image) lookHand(image, now); g.fake?.(dt, now); for (const e of ears) { if (clock > e.end) { ears.delete(e); try { e.s.end(); } catch { /* quiet */ } } else aimEar(e); }
   if (heart && clock > heartAt) { snd.heartbeat?.(Math.min(1.1, .35 + heart * .75)); heartAt = clock + 1.25 - heart * .72; } stay(); if (ambient && clock > ambient) murmur(); if (leafFor) watch(image, now);
   tick?.(dt, now); things(dt, now); Her.step(dt); puff(dt); for (const w of [...waits]) if (clock >= w.end || w.test(dt)) { waits.delete(w); w.ok(clock < w.end); } point();
 }
+// While she is in a mirror the hands rest, and your real outline is found in that mirror instead. Until it is found a rough body stands in for you.
+let glassOn = null; function outline(image, now) { const { t, me } = glassOn; if (image && Outline.ready() && live(t)) { const f = view.fit, pts = t.quad.map(p => { const s = View.onScreen(anchors[t.id].localToWorld(V(p[0], p[1], 0))); return s.front ? [(s.x - .5) * f.x + .5, (s.y - .5) * f.y + .5] : [NaN, NaN]; }), c = Outline.find(image, pts); if (c) { View.handPicture(c); glassOn.at = now; glassOn.size = [c.w, c.h]; } } const got = now - glassOn.at < 350; if (!got && glassOn.size) { View.handPicture(null, ...glassOn.size); glassOn.size = null; } me.visible = !got; }
+function outlineOff() { if (glassOn?.size) View.handPicture(null, ...glassOn.size); glassOn = null; }
 let leafAt = 0; function watch(image, now) { const t = leafFor; if (!image || now < leafAt || !t.leaf) return; leafAt = now + 160; if (!room.exact(t) || hand.seen) { t.leaf.was = null; return; } const map = C.mapOf(room.at(t), t), s = t.leaf.step(now, (x, y) => C.leaf(image, map, x, y)); if (s) t.state = s; }
 // The house is never quite silent.
 function murmur() { ambient = clock + R(5, 10);
@@ -91,7 +95,7 @@ function shoot(at) {
 
 // ==== the night, beat by beat
 async function nightfall() {
-  g.beat = 'night'; const cover = $('flash'); say('Headphones on', 'Stand by your bed.'); await wait(3.5); say(''); snd.click?.(1); cover.style.cssText = 'background:#000;opacity:1;transition:none'; solid(); g.night = 1; g.beam = 0;
+  g.beat = 'night'; outlineOff(); Outline.load(); /* a second night needs it again */ Object.assign(Outline.stat, { looks: 0, found: 0 }); const cover = $('flash'); say('Headphones on', 'Stand by your bed.'); await wait(3.5); say(''); snd.click?.(1); cover.style.cssText = 'background:#000;opacity:1;transition:none'; solid(); g.night = 1; g.beam = 0;
   // behind the black, everything is drawn once so nothing stutters later
   for (const o of Object.values(view.props)) o.visible = true; Her.put(cam().clone().add(V(0, -1.4, -1.2).applyAxisAngle(UP, bed.show.a)), cam()); await wait(1.2); Her.hide(); for (const o of Object.values(view.props)) o.visible = false;
   snd.creak?.(from(bed)); await wait(1.3); cover.style.cssText = ''; g.beam = 1; dip(.2); dip(.25); snd.click?.(1); say('The power is out', 'Your torch still works.'); await wait(3.2); ambient = clock + 6; g.quiet = snd.drone?.();
@@ -124,9 +128,9 @@ function inGlass(t, s = 0) {
 }
 async function mirror(t, last) {
   if (!t) return; g.beat = t.id; snd.speak?.(from(t), 'look'); let next = clock + 5; const call = until(() => { if (clock > next) { snd.nails?.(from(t)); next = clock + 4; } return g.beat !== t.id; }); say(t.id === 'glass' ? 'Go in. Look in the mirror' : 'Look in the mirror'); const ok = await see(t, { hold: .4, limit: t.id === 'glass' ? 50 : 28 }); g.beat = 'glass on'; await call; say(''); if (!ok) return;
-  const h = hole(t), ink = last ? writing(t) : null; if (ink) { snd.nails?.(from(t)); await each(s => { ink.tick(s / 2.4); return s > 3; }); } Her.play('idle', { fade: 0, speed: .6 }); let looked = 0; const me = you(t); inGlass.dir = 0; dip(.3); await wait(.15);
+  const h = hole(t), ink = last ? writing(t) : null; if (ink) { snd.nails?.(from(t)); await each(s => { ink.tick(s / 2.4); return s > 3; }); } Her.play('idle', { fade: 0, speed: .6 }); let looked = 0; const me = you(t); glassOn = { t, me, at: -1e9, size: null }; inGlass.dir = 0; dip(.3); await wait(.15);
   g.lamp = 2.6; await each((s, dt) => { ink?.fade(1 - ease(s / .9)); G.stare = 1; G.tilt = ease((s - 1.2) / 1.5) * .5; me.at(...inGlass(t, last ? ease((s - .6) / 2.4) : ease((s - 1.4) / 2) * .35)); if (live(t) && seen(on(t), .48)) looked += dt; return looked > 2.9 || s > 9; });
-  g.lamp = 1; snd.glass?.(); snd.scream?.(.5); Her.hide(); gone(h); gone(me); if (ink) gone(ink); const c = cracks(t); c.traverse(o => { if (o.material) o.material.color.setScalar(.55); }); anchors[t.id].add(keep(c)); dip(.3, .1); await wait(.7); snd.speak?.(ear(() => behind(.4)), last ? 'leave' : 'mine'); await wait(3);
+  g.lamp = 1; snd.glass?.(); snd.scream?.(.5); Her.hide(); g.log.push(`outline ${Outline.stat.found}/${Outline.stat.looks} ${Outline.stat.ms.toFixed(0)}ms ${Outline.stat.why}`); outlineOff(); gone(h); gone(me); if (ink) gone(ink); const c = cracks(t); c.traverse(o => { if (o.material) o.material.color.setScalar(.55); }); anchors[t.id].add(keep(c)); dip(.3, .1); await wait(.7); snd.speak?.(ear(() => behind(.4)), last ? 'leave' : 'mine'); await wait(3);
 }
 // A finger writes on the steamed glass.
 function writing(t) { const k = 640 / Math.max(t.w, t.h), W = t.w * k | 0, H = t.h * k | 0, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(t.w, t.h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false })); m.position.set(t.w / 2, t.h / 2, .01); m.renderOrder = 4; const n = keep(new THREE.Group()); n.add(m); anchors[t.id].add(n); const words = ['BEHIND', 'YOU'], size = Math.min(W / 3.6, H / 3), drips = Array.from({ length: 9 }, () => [Math.random(), Math.random(), Math.random()]);
@@ -143,6 +147,7 @@ async function take(limit, lay) {
     palm = lost && gun.state === 'lying' && hand.seen && hand.grip < .4 ? palm + dt : 0; if (palm > .5) give(); return gun.state === 'held'; }, limit);
 }
 async function pistol() {
+  Outline.close(); // the mirrors are done: give its memory back
   g.beat = 'pistol'; heart = .25; snd.creak?.(from(bed)); say('Back to your bed', 'Take the pistol. It is loaded with salt.'); guide(bed, 1); gun = new Thing(view.props.Pistol); const lay = () => { const p = spotOn(.34); gun.put(p, yawTo(p) + Math.PI / 2); }; lay(); gun.others = [gun]; { let gone = clock; const ok = await until(() => { if (live(bed)) gone = clock; return gun.state === 'held' || live(bed) && seen(spotOn(), .47) || clock - gone > 8.5; }, 14) && live(bed); g.log.push('pistol bed ' + (ok ? 'seen' : 'missed')); } if (gun.state === 'lying') lay(); guide(bed, 2); await take(90, lay); arrow = null; g.log.push('pistol ' + gun.state); ambient = 0; heart = .55; say(''); await wait(1); snd.speak?.(ear(() => behind(.7)), 'kill', 3); await wait(2.6);
 }
 // Where she can come from: as far from you as it goes, and not always where you look.
